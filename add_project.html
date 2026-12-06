@@ -161,20 +161,51 @@
       padding: 9px 18px;
     }
 
-    .restore-link {
-      align-self: flex-start;
-      margin-top: 6px;
-      padding: 0;
-      border: 0;
-      background: transparent;
-      color: var(--muted);
-      font-size: 12px;
-      font-weight: 600;
-      text-decoration: underline;
+    .extract-modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      display: grid;
+      place-items: center;
+      padding: 20px;
+      background: rgb(24 42 39 / 42%);
+      backdrop-filter: blur(2px);
     }
 
-    .restore-link:hover { color: var(--ink); }
-    .restore-link[hidden] { display: none; }
+    .extract-modal-backdrop[hidden] { display: none; }
+
+    .extract-modal-card {
+      width: min(100%, 560px);
+      padding: 22px;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: var(--paper);
+      box-shadow: 0 22px 50px rgb(18 43 36 / 18%);
+    }
+
+    .extract-modal-title {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 700;
+    }
+
+    .extract-modal-copy {
+      margin: 5px 0 12px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .extract-modal-textarea {
+      min-height: 170px;
+      resize: vertical;
+    }
+
+    .extract-modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      margin-top: 14px;
+    }
 
     .converter-link {
       display: inline-flex;
@@ -472,8 +503,7 @@
                 <a class="converter-link" href="https://monkeygocook.github.io/Markdown/" target="_blank" rel="noopener noreferrer">
                   เปิดเครื่องมือ PDF → Markdown <span aria-hidden="true">↗</span>
                 </a>
-                <button class="restore-link" id="restore-abstract" type="button" hidden>คืนค่าข้อความเดิม</button>
-                <p class="field-hint">แปลง PDF เป็น Markdown แล้วนำข้อความบทคัดย่อมาวางในช่องนี้ จากนั้นกดปุ่ม "แยกข้อความ"</p>
+                <p class="field-hint">แปลง PDF เป็น Markdown แล้วนำข้อความบทคัดย่อมาวางในช่องนี้</p>
               </div>
             </div>
           </div>
@@ -514,6 +544,18 @@
     </section>
   </main>
 
+  <div class="extract-modal-backdrop" id="extract-modal" hidden>
+    <div class="extract-modal-card" role="dialog" aria-modal="true" aria-labelledby="extract-modal-title">
+      <h2 class="extract-modal-title" id="extract-modal-title">วางข้อความสำหรับแยกข้อมูล</h2>
+      <p class="extract-modal-copy">วางข้อความจาก PDF หรือ Markdown ลงด้านล่าง ระบบจะแยกชื่อรุ่นพี่ รุ่นปี ชื่ออาจารย์ และบทคัดย่อให้ทันที</p>
+      <textarea class="text-control extract-modal-textarea" id="extract-source" placeholder="กด Ctrl+V เพื่อวางข้อความที่นี่..."></textarea>
+      <div class="extract-modal-actions">
+        <button class="secondary-button" id="extract-modal-cancel" type="button">ปิด</button>
+        <button class="submit-button" id="extract-modal-confirm" type="button">แยกข้อความ</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     (() => {
       const form = document.getElementById('project-form');
@@ -522,9 +564,11 @@
       const advisorNameInput = document.getElementById('advisor-name');
       const abstractInput = document.getElementById('abstract');
       const extractTextButton = document.getElementById('extract-text');
-      const restoreAbstractButton = document.getElementById('restore-abstract');
+      const extractModal = document.getElementById('extract-modal');
+      const extractSource = document.getElementById('extract-source');
+      const extractModalCancel = document.getElementById('extract-modal-cancel');
+      const extractModalConfirm = document.getElementById('extract-modal-confirm');
       const tagInput = document.getElementById('tag-input');
-      let previousRawAbstract = '';
       const tagList = document.getElementById('tag-list');
       const tagsValue = document.getElementById('tags-value');
       const fileInput = document.getElementById('report-file');
@@ -607,6 +651,28 @@
           .replace(/\|/g, ' ');
       }
 
+      const KNOWN_ADVISORS = [
+        ['วรา', 'วราวิทย์'],
+        ['ดำรงค์ฤทธิ์', 'เศรษฐ์ศิริโชค'],
+        ['ธีรศิลป์', 'ทุมวิภาต'],
+        ['ศรายุทธ', 'ฉายสุริยะ'],
+        ['สุมาลี', 'อุณหวณิชย์'],
+        ['ชยันต์', 'คงทองวัฒนา'],
+        ['วรัญญู', 'วงษ์เสรี'],
+        ['กฤษฎา', 'พรหมสุทธิรักษ์']
+      ];
+
+      function isKnownAdvisorLine(trimmed) {
+        const normalized = trimmed.replace(/[ \t]+/g, ' ');
+        return KNOWN_ADVISORS.some(([first, last]) => (
+          normalized === `${first} ${last}` ||
+          normalized === `นาย${first} ${last}` ||
+          normalized === `นางสาว${first} ${last}` ||
+          normalized === `น.ส.${first} ${last}` ||
+          normalized === `นาง${first} ${last}`
+        ));
+      }
+
       function extractAbstractBody(cleanText) {
         const lines = cleanText.split('\n');
         const lineOffsets = [];
@@ -679,7 +745,7 @@
             }
             if (stopHeadingRegex.test(trimmed)) break;
             if (!collected.length) {
-              if (metadataLineRegex.test(trimmed) || (personOnlyLineRegex.test(trimmed) && trimmed.length < 75 && !abstractStarterRegex.test(trimmed))) {
+              if (metadataLineRegex.test(trimmed) || isKnownAdvisorLine(trimmed) || (personOnlyLineRegex.test(trimmed) && trimmed.length < 75 && !abstractStarterRegex.test(trimmed))) {
                 continue;
               }
               startLineIdx = i;
@@ -846,7 +912,7 @@
           'วิทยาลัย', 'เมือง', 'อำเภอ', 'จังหวัด', 'ประเทศไทย', 'ไทย', 'ศึกษา', 'วิจัย', 'พัฒนา', 'ระบบ'
         ]);
 
-        const advisors = [];
+        const advisorEntries = [];
         const advisorRanges = [];
         let match;
         while ((match = advisorRegex.exec(cleanText)) !== null) {
@@ -857,22 +923,57 @@
 
           const startIdx = match.index + match[0].length - match[1].length;
           advisorRanges.push([startIdx, startIdx + match[1].length]);
-          if (!advisors.includes(fullMatch)) advisors.push(fullMatch);
+          if (!advisorEntries.some((entry) => entry.name === fullMatch)) {
+            advisorEntries.push({ name: fullMatch, index: startIdx });
+          }
+        }
+
+        // จับรายชื่ออาจารย์ที่ระบุไว้โดยตรง แม้ไม่มีคำนำหน้ายศทางวิชาการนำหน้า
+        const knownAdvisorFollow = '(?=$|[\\s:;,()\\[\\]{}"\'/\\-–—]|(?:และ|กับ|หรือ))';
+        for (const [first, last] of KNOWN_ADVISORS) {
+          const knownRegex = new RegExp(
+            `${advisorBoundary}((?:(?:นาย|นางสาว|น\\.ส\\.|นาง)[ \\t]*)?${first}[ \\t]+${last})${knownAdvisorFollow}`,
+            'g'
+          );
+          while ((match = knownRegex.exec(cleanText)) !== null) {
+            const matchedSpan = match[1];
+            const startIdx = match.index + match[0].length - matchedSpan.length;
+            const endIdx = startIdx + matchedSpan.length;
+            const overlapsTitled = advisorRanges.some(([s, e]) => startIdx < e && endIdx > s);
+            const canonicalName = `${first} ${last}`;
+
+            if (!overlapsTitled) {
+              advisorRanges.push([startIdx, endIdx]);
+              const alreadyCaptured = advisorEntries.some((entry) => (
+                entry.name === canonicalName || entry.name.endsWith(` ${canonicalName}`) || entry.name.endsWith(`.${canonicalName}`)
+              ));
+              if (!alreadyCaptured) {
+                advisorEntries.push({ name: canonicalName, index: startIdx });
+              }
+            }
+          }
         }
 
         // รองรับกรณีอาจารย์เป็นชื่อภาษาอังกฤษพร้อมยศทางวิชาการ
-        if (!advisors.length) {
+        if (!advisorEntries.length) {
           const enAdvisorRegex = new RegExp(
             `${advisorBoundary}((?:(?:Assoc\\.?|Asst\\.?|Associate|Assistant)[ \\t]+)?(?:Prof\\.?|Professor|Dr\\.|Doctor|Lect\\.?|Lecturer)(?:[ \\t]*(?:Dr\\.|Ph\\.?D\\.?))?[ \\t]+([A-Z][a-zA-Z-]+)[ \\t]+([A-Z][a-zA-Z-]+))`,
             'g'
           );
           while ((match = enAdvisorRegex.exec(cleanText)) !== null) {
             const fullMatch = match[1].replace(/[ \t]+/g, ' ').trim();
-            if (!advisors.includes(fullMatch)) advisors.push(fullMatch);
+            const startIdx = match.index + match[0].length - match[1].length;
+            if (!advisorEntries.some((entry) => entry.name === fullMatch)) {
+              advisorEntries.push({ name: fullMatch, index: startIdx });
+            }
           }
         }
 
+        advisorEntries.sort((a, b) => a.index - b.index);
+        const advisors = advisorEntries.map((entry) => entry.name);
+
         // 2. ลบช่วงที่จับเป็นอาจารย์ออกก่อน เพื่อไม่ให้ชื่ออาจารย์ที่มีคำว่า นาย/นาง หลุดไปอยู่ในชื่อรุ่นพี่
+        advisorRanges.sort((a, b) => a[0] - b[0]);
         let textForSeniors = cleanText;
         for (let i = advisorRanges.length - 1; i >= 0; i--) {
           const [start, end] = advisorRanges[i];
@@ -919,26 +1020,7 @@
         };
       }
 
-      extractTextButton.addEventListener('click', async () => {
-        let rawText = abstractInput.value;
-        if (!rawText.trim() && navigator.clipboard && navigator.clipboard.readText) {
-          try {
-            const clipText = await navigator.clipboard.readText();
-            if (clipText && clipText.trim()) {
-              rawText = clipText;
-              abstractInput.value = clipText;
-            }
-          } catch (_) {
-            // ข้ามหากเบราว์เซอร์ไม่อนุญาตให้อ่านคลิปบอร์ด
-          }
-        }
-
-        if (!rawText.trim()) {
-          setStatus('กรุณาวางข้อความในช่องบทคัดย่อก่อนกดปุ่มแยกข้อความ');
-          abstractInput.focus();
-          return;
-        }
-
+      function applyExtractedMetadata(rawText) {
         const extracted = extractProjectMetadata(rawText);
         const foundParts = [];
         const missingParts = [];
@@ -964,32 +1046,74 @@
           missingParts.push('ชื่ออาจารย์');
         }
 
-        if (extracted.abstractText && extracted.abstractText !== rawText.trim()) {
-          previousRawAbstract = rawText;
+        if (extracted.abstractText) {
           abstractInput.value = extracted.abstractText;
-          restoreAbstractButton.hidden = false;
-          foundParts.push('คัดแยกเฉพาะส่วนบทคัดย่อแล้ว');
-        } else if (extracted.abstractText) {
-          foundParts.push('พบบทคัดย่อ');
+          foundParts.push('บทคัดย่อ');
+        } else {
+          missingParts.push('บทคัดย่อ');
         }
 
         if (foundParts.length) {
           const suffix = missingParts.length ? ` (ไม่พบ: ${missingParts.join(', ')})` : '';
           setStatus(`แยกข้อความสำเร็จ — ${foundParts.join(' | ')}${suffix}`, true);
         } else {
-          setStatus('ไม่พบชื่อรุ่นพี่ รุ่นปี หรือชื่ออาจารย์ในข้อความที่วาง');
+          setStatus('ไม่พบชื่อรุ่นพี่ รุ่นปี ชื่ออาจารย์ หรือบทคัดย่อในข้อความที่วาง');
         }
+      }
+
+      function openExtractModal() {
+        extractSource.value = '';
+        extractModal.hidden = false;
+        extractSource.focus();
+      }
+
+      function closeExtractModal() {
+        extractModal.hidden = true;
+      }
+
+      extractTextButton.addEventListener('click', async () => {
+        if (navigator.clipboard && navigator.clipboard.readText) {
+          try {
+            const clipText = await navigator.clipboard.readText();
+            if (clipText && clipText.trim()) {
+              applyExtractedMetadata(clipText);
+              return;
+            }
+          } catch (_) {
+            // หากเบราว์เซอร์ไม่อนุญาตให้อ่านคลิปบอร์ดอัตโนมัติ ให้เปิดกล่องวางข้อความเฉพาะของปุ่มแทน
+          }
+        }
+        openExtractModal();
       });
 
-      restoreAbstractButton.addEventListener('click', () => {
-        if (!previousRawAbstract) return;
-        abstractInput.value = previousRawAbstract;
-        restoreAbstractButton.hidden = true;
-        setStatus('คืนค่าข้อความบทคัดย่อเดิมเรียบร้อยแล้ว', true);
+      extractSource.addEventListener('paste', () => {
+        setTimeout(() => {
+          if (extractSource.value.trim()) {
+            const text = extractSource.value;
+            closeExtractModal();
+            applyExtractedMetadata(text);
+          }
+        }, 0);
       });
 
-      abstractInput.addEventListener('input', () => {
-        restoreAbstractButton.hidden = true;
+      extractModalConfirm.addEventListener('click', () => {
+        const text = extractSource.value;
+        if (!text.trim()) {
+          extractSource.focus();
+          return;
+        }
+        closeExtractModal();
+        applyExtractedMetadata(text);
+      });
+
+      extractModalCancel.addEventListener('click', closeExtractModal);
+
+      extractModal.addEventListener('click', (event) => {
+        if (event.target === extractModal) closeExtractModal();
+      });
+
+      document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && !extractModal.hidden) closeExtractModal();
       });
 
       function formatBytes(bytes) {

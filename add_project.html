@@ -680,7 +680,7 @@
       function toPdfTolerantThaiRegexSource(text) {
         return text
           .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-          .replace(/ำ/g, '(?:ำ|า)');
+          .replace(/[ำา]/g, '(?:ำ|า)');
       }
 
       function isKnownAdvisorLine(trimmed) {

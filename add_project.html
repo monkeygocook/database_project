@@ -150,6 +150,32 @@
       line-height: 1.45;
     }
 
+    .extract-standalone {
+      display: flex;
+      justify-content: flex-end;
+      margin-top: 18px;
+    }
+
+    .extract-button {
+      min-height: 42px;
+      padding: 9px 18px;
+    }
+
+    .restore-link {
+      align-self: flex-start;
+      margin-top: 6px;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+      text-decoration: underline;
+    }
+
+    .restore-link:hover { color: var(--ink); }
+    .restore-link[hidden] { display: none; }
+
     .converter-link {
       display: inline-flex;
       align-items: center;
@@ -366,6 +392,12 @@
 
     .status-message.is-visible { display: block; }
 
+    .status-message.is-success {
+      border-color: #bfe2d5;
+      background: #f0faf6;
+      color: var(--accent-dark);
+    }
+
     @media (max-width: 760px) {
       .page-shell { width: min(100% - 28px, 600px); padding: 28px 0 40px; }
       .page-heading { display: block; }
@@ -386,7 +418,8 @@
       .form-content { padding: 17px; }
       .metadata-grid { grid-template-columns: 1fr; grid-template-areas: "senior" "year" "advisor" "tags" "abstract"; gap: 15px; }
       .form-footer { align-items: stretch; flex-direction: column; }
-      .submit-button { width: 100%; }
+      .extract-standalone { justify-content: stretch; }
+      .extract-button, .submit-button { width: 100%; }
       .drop-zone { min-height: 220px; padding: 18px; }
       .upload-heading { align-items: flex-start; flex-direction: column; gap: 2px; }
       .file-preview { height: 420px; }
@@ -439,9 +472,14 @@
                 <a class="converter-link" href="https://monkeygocook.github.io/Markdown/" target="_blank" rel="noopener noreferrer">
                   เปิดเครื่องมือ PDF → Markdown <span aria-hidden="true">↗</span>
                 </a>
-                <p class="field-hint">แปลง PDF เป็น Markdown แล้วนำข้อความบทคัดย่อมาวางในช่องนี้</p>
+                <button class="restore-link" id="restore-abstract" type="button" hidden>คืนค่าข้อความเดิม</button>
+                <p class="field-hint">แปลง PDF เป็น Markdown แล้วนำข้อความบทคัดย่อมาวางในช่องนี้ จากนั้นกดปุ่ม "แยกข้อความ"</p>
               </div>
             </div>
+          </div>
+
+          <div class="extract-standalone">
+            <button class="secondary-button extract-button" id="extract-text" type="button">แยกข้อความ</button>
           </div>
 
           <div class="section-divider" aria-hidden="true"></div>
@@ -479,7 +517,14 @@
   <script>
     (() => {
       const form = document.getElementById('project-form');
+      const seniorNameInput = document.getElementById('senior-name');
+      const gradYearInput = document.getElementById('grad-year');
+      const advisorNameInput = document.getElementById('advisor-name');
+      const abstractInput = document.getElementById('abstract');
+      const extractTextButton = document.getElementById('extract-text');
+      const restoreAbstractButton = document.getElementById('restore-abstract');
       const tagInput = document.getElementById('tag-input');
+      let previousRawAbstract = '';
       const tagList = document.getElementById('tag-list');
       const tagsValue = document.getElementById('tags-value');
       const fileInput = document.getElementById('report-file');
@@ -543,6 +588,410 @@
         if (!event.target.closest('.tag-remove')) tagInput.focus();
       });
 
+      function setStatus(message, isSuccess = false) {
+        statusMessage.textContent = message;
+        statusMessage.classList.add('is-visible');
+        statusMessage.classList.toggle('is-success', isSuccess);
+      }
+
+      function normalizeForExtraction(rawText) {
+        const thaiDigits = '๐๑๒๓๔๕๖๗๘๙';
+        return rawText
+          .replace(/[๐-๙]/g, (digit) => String(thaiDigits.indexOf(digit)))
+          .replace(/[\u200B-\u200D\uFEFF]/g, '')
+          .replace(/\r\n?/g, '\n')
+          .replace(/[*_`~]/g, '')
+          .replace(/^[ \t]*#{1,6}[ \t]*/gm, '')
+          .replace(/^[ \t]*\d{1,2}\.[ \t]*/gm, '')
+          .replace(/^[ \t]*[>|•-]+[ \t]*/gm, '')
+          .replace(/\|/g, ' ');
+      }
+
+      function extractAbstractBody(cleanText) {
+        const lines = cleanText.split('\n');
+        const lineOffsets = [];
+        let cursor = 0;
+        for (const line of lines) {
+          lineOffsets.push(cursor);
+          cursor += line.length + 1;
+        }
+
+        const explicitHeadingRegex = /^(?:บทคัดย่อ(?:\s*\(ภาษาไทย\)|\s*ภาษาไทย)?)\s*:?\s*$/i;
+        const inlineHeadingRegex = /^(?:บทคัดย่อ(?:\s*\(ภาษาไทย\)|\s*ภาษาไทย)?)\s*[:：]\s*(.+)$/i;
+        const stopHeadingRegex = /^(?:abstract(?:\s*\(english\))?|กิตติกรรมประกาศ|สารบัญ(?:ตาราง|ภาพ)?|บทที่\s*[1๑]|บทนำ|เอกสารอ้างอิง|บรรณานุกรม|ภาคผนวก|ประวัติผู้จัดทำ|คำสำคัญ|keywords?)\s*(?:[:：]|$)/i;
+        const metadataLineRegex = /^(?:ชื่อเรื่อง|ชื่อโครงงาน|ชื่อปริญญานิพนธ์|ชื่อวิทยานิพนธ์|หัวข้อโครงงาน|ผู้จัดทำ|จัดทำโดย|ผู้เสนอ|เสนอต่อ|อาจารย์ที่ปรึกษา(?:หลัก|ร่วม|โครงงาน)?|ที่ปรึกษา(?:หลัก|ร่วม|โครงงาน)?|คณะกรรมการ|สาขาวิชา|ภาควิชา|คณะ|มหาวิทยาลัย|สถาบัน|วิทยาลัย|หลักสูตร|ปริญญา|รหัสนักศึกษา|รหัสประจำตัว|ปีการศึกษา|รุ่นปี|ภาคการศึกษา|เป็นส่วนหนึ่งของ|ลิขสิทธิ์|พ\.ศ\.)\b/;
+        const abstractStarterRegex = /^(?:โครงงาน(?:ฉบับ|พิเศษ|วิศวกรรม|วิจัย)?นี้|ปริญญานิพนธ์นี้|วิทยานิพนธ์นี้|สารนิพนธ์นี้|จุลนิพนธ์นี้|โปรเจกต์นี้|งานวิจัยนี้|การวิจัยนี้|การศึกษานี้|การศึกษาครั้งนี้|โครงการนี้|รายงานนี้|ระบบนี้|วัตถุประสงค์ของ(?:โครงงาน|งานวิจัย|การศึกษา)|มี(?:วัตถุประสงค์|จุดประสงค์)(?:หลัก)?เพื่อ|มีวัตถุประสงค์ในการ|มีจุดมุ่งหมายเพื่อ|จัดทำขึ้นเพื่อ|พัฒนาขึ้นเพื่อ|สร้างขึ้นเพื่อ|ออกแบบขึ้นเพื่อ|ผู้จัดทำ(?:จึง|ได้)|จากปัญหาดังกล่าว|จากเหตุผลข้างต้น|ในปัจจุบัน|ปัจจุบันนี้|ปัจจุบัน\b|เพื่อ(?:พัฒนา|ศึกษา|ออกแบบ|สร้าง|วิเคราะห์|ปรับปรุง|แก้ปัญหา|พยากรณ์|ทำนาย|เปรียบเทียบ|ประเมิน))/;
+        const abstractBodyCueRegex = /(?:โครงงานนี้|งานวิจัยนี้|การศึกษานี้|ทำเพื่อ|มีวัตถุประสงค์|จัดทำขึ้น|พัฒนา|ออกแบบ|ทดลอง|ทดสอบ|ประเมินผล|ผลลัพธ์|ผลการทดลอง|ผลการศึกษา|พบว่า|ประสิทธิภาพ|ความแม่นยำ|พยากรณ์|ทำนาย|วิเคราะห์|ฐานข้อมูล|แอปพลิเคชัน|อัลกอริทึม|ระบบ|ดังนั้น|สรุปได้ว่า)/g;
+        const personOnlyLineRegex = /^(?:(?:นาย|นางสาว|น\.ส\.|นาง|ศ\.|รศ\.|ผศ\.|อ\.|ดร\.|ศาสตราจาร|รองศาสตราจาร|ผู้ช่วยศาสตราจาร|อาจารย์).{2,70})$/;
+
+        let headingIdx = -1;
+        let inlineFirstLine = '';
+        for (let i = 0; i < lines.length; i++) {
+          const trimmed = lines[i].trim();
+          if (!trimmed) continue;
+          if (explicitHeadingRegex.test(trimmed)) {
+            headingIdx = i;
+            break;
+          }
+          const inlineMatch = trimmed.match(inlineHeadingRegex);
+          if (inlineMatch) {
+            headingIdx = i;
+            inlineFirstLine = inlineMatch[1].trim();
+            break;
+          }
+        }
+
+        function scoreAbstractLine(trimmed, afterHeading) {
+          if (!trimmed) return -10;
+          if (stopHeadingRegex.test(trimmed)) return -200;
+          if (metadataLineRegex.test(trimmed)) return -80;
+
+          let score = 0;
+          if (abstractStarterRegex.test(trimmed)) score += 65;
+
+          const cues = trimmed.match(abstractBodyCueRegex);
+          if (cues) score += Math.min(45, cues.length * 12);
+
+          if (trimmed.length >= 80) score += 25;
+          else if (trimmed.length >= 45) score += 12;
+          else if (trimmed.length < 25) score -= 25;
+
+          if (personOnlyLineRegex.test(trimmed) && !cues && trimmed.length < 75) {
+            score -= 70;
+          }
+          if (afterHeading && score >= 0) score += 20;
+          return score;
+        }
+
+        let startLineIdx = -1;
+        const collected = [];
+
+        if (headingIdx !== -1) {
+          if (inlineFirstLine) {
+            startLineIdx = headingIdx;
+            collected.push(inlineFirstLine);
+          }
+          for (let i = headingIdx + 1; i < lines.length; i++) {
+            const trimmed = lines[i].trim();
+            if (!trimmed) {
+              if (collected.length) collected.push('');
+              continue;
+            }
+            if (stopHeadingRegex.test(trimmed)) break;
+            if (!collected.length) {
+              if (metadataLineRegex.test(trimmed) || (personOnlyLineRegex.test(trimmed) && trimmed.length < 75 && !abstractStarterRegex.test(trimmed))) {
+                continue;
+              }
+              startLineIdx = i;
+            }
+            collected.push(trimmed);
+          }
+        } else {
+          let bestIdx = -1;
+          let bestScore = 0;
+          for (let i = 0; i < lines.length; i++) {
+            const trimmed = lines[i].trim();
+            if (!trimmed) continue;
+            const lineScore = scoreAbstractLine(trimmed, false);
+            if (lineScore >= 35 && (bestIdx === -1 || lineScore > bestScore)) {
+              bestScore = lineScore;
+              bestIdx = i;
+              // หยุดที่บรรทัดแรกที่ขึ้นต้นแบบบทคัดย่อชัดเจน เพื่อไม่ให้ไปจับย่อหน้าท้ายแทนย่อหน้าแรก
+              if (abstractStarterRegex.test(trimmed) && trimmed.length >= 40) break;
+            }
+          }
+
+          if (bestIdx !== -1) {
+            startLineIdx = bestIdx;
+            for (let i = bestIdx; i < lines.length; i++) {
+              const trimmed = lines[i].trim();
+              if (!trimmed) {
+                collected.push('');
+                continue;
+              }
+              if (stopHeadingRegex.test(trimmed)) break;
+              if (i > bestIdx && metadataLineRegex.test(trimmed)) break;
+              collected.push(trimmed);
+            }
+          }
+        }
+
+        while (collected.length && !collected[collected.length - 1]) collected.pop();
+        const body = collected.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+        const isMeaningful = body.length >= 35;
+        return {
+          abstractText: isMeaningful ? body : '',
+          abstractStartCharIdx: startLineIdx !== -1 ? lineOffsets[startLineIdx] : cleanText.length
+        };
+      }
+
+      function extractFilteredGradYear(cleanText, abstractStartCharIdx) {
+        const yearRegex = /(?:^|[^\d])(25\d{2})(?!\d)/g;
+        const unitAfterRegex = /^\s*(?:บาท|คน|ราย|ชิ้น|ครั้ง|ตัวอย่าง|ชุด|รูป|ภาพ|หน้า|เมตร|กิโลกรัม|กรัม|ลิตร|วัตต์|โวลต์|แอมป์|เฮิรตซ์|เปอร์เซ็นต์|%|MB|GB|KB|TB|ms|Hz|kW|MW|kg|km|cm|mm)(?=[\s.,;:)/]|$)/i;
+        const thaiMonthBeforeRegex = /(?:มกราคม|กุมภาพันธ์|มีนาคม|เมษายน|พฤษภาคม|มิถุนายน|กรกฎาคม|สิงหาคม|กันยายน|ตุลาคม|พฤศจิกายน|ธันวาคม|ม\.ค\.|ก\.พ\.|มี\.ค\.|เม\.ย\.|พ\.ค\.|มิ\.ย\.|ก\.ค\.|ส\.ค\.|ก\.ย\.|ต\.ค\.|พ\.ย\.|ธ\.ค\.)\s*(?:พ\.ศ\.?)?\s*$/;
+        const projectLabelBeforeRegex = /(?:ปีการศึกษา|รุ่นปี|ประจำปีการศึกษา)\s*(?:พ\.ศ\.?)?\s*[:：./-]*$/;
+        const shortYearLabelBeforeRegex = /(?:^|[\s(])(?:พ\.ศ\.?|ปี)\s*[:：./-]*$/;
+        const forecastCueRegex = /(?:พยากรณ์|ทำนาย|คาดการณ์|ประมาณการ|อนาคต|ล่วงหน้า|แนวโน้ม|forecast|predict)/i;
+        const dataRangeCueRegex = /(?:ข้อมูล(?:ตั้งแต่|ย้อนหลัง|ปี)?|ย้อนหลัง|สถิติ|ชุดข้อมูล|ช่วงปี|ตั้งแต่ปี|ระหว่างปี|ปีฐาน|ฐานข้อมูลปี|เก็บข้อมูล)/;
+        const citationCueRegex = /(?:อ้างอิง|งานวิจัยของ|จากงานวิจัย|ตามรายงาน|ตามแนวคิด|ทฤษฎีของ|พ\.ร\.บ\.|พระราชบัญญัติ|มอก\.|มาตรฐาน)/;
+
+        const candidates = [];
+        let match;
+        while ((match = yearRegex.exec(cleanText)) !== null) {
+          const year = match[1];
+          const yearStart = match.index + match[0].length - year.length;
+          const yearEnd = yearStart + year.length;
+
+          const lineStart = cleanText.lastIndexOf('\n', yearStart - 1) + 1;
+          const nextNewline = cleanText.indexOf('\n', yearEnd);
+          const lineEnd = nextNewline === -1 ? cleanText.length : nextNewline;
+          const fullLine = cleanText.slice(lineStart, lineEnd);
+
+          const beforeOnLine = cleanText.slice(Math.max(lineStart, yearStart - 65), yearStart);
+          const afterOnLine = cleanText.slice(yearEnd, Math.min(lineEnd, yearEnd + 40));
+          // ตรวจบริบทรอบปีด้วย เพราะข้อความอ้างอิงหรือช่วงข้อมูลอาจอยู่คนละบรรทัด
+          const nearbyContext = cleanText.slice(Math.max(0, yearStart - 140), Math.min(cleanText.length, yearEnd + 100));
+
+          // กรองเลขที่ไม่ใช่ปี เช่น งบประมาณ 2500 บาท หรือ 2560 ภาพ
+          if (unitAfterRegex.test(afterOnLine)) continue;
+
+          const hasProjectLabel = projectLabelBeforeRegex.test(beforeOnLine);
+          const hasBePrefix = shortYearLabelBeforeRegex.test(beforeOnLine);
+          const hasThaiMonth = thaiMonthBeforeRegex.test(beforeOnLine);
+          const isBeforeAbstract = yearStart < abstractStartCharIdx;
+
+          let score = 0;
+          if (hasProjectLabel) score += 120;
+          if (hasThaiMonth) score += 80;
+          if (hasBePrefix) score += 45;
+          if (isBeforeAbstract) score += 35;
+          if (fullLine.trim().length <= 60) score += 15;
+
+          if (!hasProjectLabel) {
+            const isYearRange = /25\d{2}\s*(?:[-–—ถึง]|และ)\s*$/.test(beforeOnLine) || /^\s*(?:[-–—ถึง]|และ)\s*25\d{2}/.test(afterOnLine);
+            if (isYearRange) score -= 120;
+            if (dataRangeCueRegex.test(beforeOnLine)) score -= 100;
+            if (!isBeforeAbstract && dataRangeCueRegex.test(nearbyContext)) score -= 55;
+            if (forecastCueRegex.test(beforeOnLine)) score -= 120;
+            if (!isBeforeAbstract && forecastCueRegex.test(nearbyContext)) score -= 80;
+
+            const isCommaAuthorCitation = /\([^()\n]*[ก-๙A-Za-z][^()\n]*,\s*$/.test(beforeOnLine) && /^\s*\)/.test(afterOnLine);
+            const isProseAuthorCitation = !isBeforeAbstract && /[ก-๙A-Za-z]{2,}\s*\(\s*(?:พ\.ศ\.?\s*)?$/.test(beforeOnLine) && /^\s*\)/.test(afterOnLine);
+            if (isCommaAuthorCitation || isProseAuthorCitation) score -= 110;
+            if (citationCueRegex.test(beforeOnLine)) score -= 100;
+            if (!isBeforeAbstract && citationCueRegex.test(nearbyContext)) score -= 70;
+          }
+
+          candidates.push({ year, score, isBeforeAbstract, index: yearStart });
+        }
+
+        const valid = candidates.filter((item) => item.score >= 0);
+        if (!valid.length) return '';
+
+        valid.sort((a, b) => {
+          if (b.score !== a.score) return b.score - a.score;
+          if (a.isBeforeAbstract !== b.isBeforeAbstract) return a.isBeforeAbstract ? -1 : 1;
+          return a.index - b.index;
+        });
+        return valid[0].year;
+      }
+
+      function extractProjectMetadata(rawText) {
+        const cleanText = normalizeForExtraction(rawText);
+        const { abstractText, abstractStartCharIdx } = extractAbstractBody(cleanText);
+        const thaiWord = '[\\u0E01-\\u0E2E\\u0E30-\\u0E3A\\u0E40-\\u0E4E]{2,}';
+        const thaiSurname = `(?:ณ[ \\t]+)?${thaiWord}`;
+        const commonSep = '[\\s:;,()\\[\\]{}"\'/\\-–—]';
+        const advisorBoundary = `(?:^|${commonSep}|(?:โดย|และ|กับ|หรือ|จาก|ของ|อาจารย์ที่ปรึกษา(?:หลัก|ร่วม|โครงงาน)?|ที่ปรึกษา(?:หลัก|ร่วม|โครงงาน)?))`;
+        const seniorBoundary = `(?:^|${commonSep}|(?:โดย|และ|กับ|หรือ|จาก|ของ|จัดทำโดย|ผู้จัดทำ))`;
+
+        // 1. จับชื่ออาจารย์จากทุกยศของคณะ/สาขาวิศวะ (ทั้งเต็ม ย่อ และวงเล็บ เช่น ดร.(รองศาสตราจาร), ผู้ช่วยศาตราจารย์ (ดร.)
+        const rankTokens = [
+          'ศาสตราจารย์(?:เกียรติคุณ|คลินิก|พิเศษ|อาคันตุกะ|วุฒิคุณ)?',
+          'ศาสตราจาร(?:ย์)?(?:เกียรติคุณ|คลินิก|พิเศษ)?',
+          'ศาตราจาร(?:ย์)?(?:เกียรติคุณ|คลินิก|พิเศษ)?',
+          'รองศาสตราจาร(?:ย์)?(?:พิเศษ)?',
+          'รองศาตราจาร(?:ย์)?(?:พิเศษ)?',
+          'ผู้ช่วยศาสตราจาร(?:ย์)?(?:พิเศษ)?',
+          'ผู้ช่วยศาตราจาร(?:ย์)?(?:พิเศษ)?',
+          'อาจารย์(?:พิเศษ)?(?![ \\t]*(?:ที่ปรึกษา|ประจำ|ผู้สอน|ผู้รับผิดชอบ|ผู้ประเมิน|ผู้ทรงคุณวุฒิ|ผู้ควบคุม|ผู้เชี่ยวชาญ|นิเทศ|แนะแนว|หัวหน้า|คณบดี|รองคณบดี|คณะ|สาขา|ภาควิชา|ทุกท่าน|หลายท่าน|และ|หรือ|ใน|ของ|ได้แก่|คือ|รวมถึง))',
+          'ศ\\.(?:[ \\t]*(?:เกียรติคุณ|คลินิก|พิเศษ))?',
+          'รศ\\.(?:[ \\t]*พิเศษ)?',
+          'ผศ\\.(?:[ \\t]*พิเศษ)?',
+          'อ\\.(?:[ \\t]*พิเศษ)?',
+          'ดอกเตอร์',
+          'ดร\\.',
+          'วศ\\.ด\\.',
+          'ปร\\.ด\\.',
+          'วท\\.ด\\.',
+          'ว่าที่[ \\t]*(?:ร\\.ต\\.|ร\\.ท\\.|ร\\.อ\\.|พ\\.ต\\.|พ\\.ท\\.|พ\\.อ\\.|น\\.ต\\.|น\\.ท\\.|น\\.อ\\.)',
+          'พล\\.อ\\.', 'พล\\.ท\\.', 'พล\\.ต\\.',
+          'พ\\.อ\\.', 'พ\\.ท\\.', 'พ\\.ต\\.',
+          'ร\\.อ\\.', 'ร\\.ท\\.', 'ร\\.ต\\.',
+          'น\\.อ\\.', 'น\\.ท\\.', 'น\\.ต\\.',
+          'ม\\.ร\\.ว\\.', 'ม\\.ล\\.',
+          'คุณหญิง', 'ท่านผู้หญิง'
+        ];
+        const singleTitle = `(?:\\(?[ \\t]*(?:${rankTokens.join('|')})[ \\t]*\\)?)`;
+        const titleChain = `${singleTitle}(?:[ \\t]*${singleTitle})*`;
+        const advisorRegex = new RegExp(
+          `${advisorBoundary}(${titleChain}[ \\t]*(?:(?:นาย|นางสาว|น\\.ส\\.|นาง)[ \\t]*)?(${thaiWord})[ \\t]+(${thaiSurname}))`,
+          'g'
+        );
+
+        const advisorNonNameWords = new Set([
+          'ที่ปรึกษา', 'ที่ปรึกษาหลัก', 'ที่ปรึกษาร่วม', 'ที่ปรึกษาโครงงาน', 'โครงงาน',
+          'ประจำวิชา', 'ผู้สอน', 'ผู้ประเมิน', 'ผู้ทรงคุณวุฒิ', 'คณะกรรมการ', 'กรรมการ',
+          'วิศวกรรม', 'วิศวกรรมศาสตร์', 'สาขาวิชา', 'ภาควิชา', 'คณะ', 'มหาวิทยาลัย',
+          'วิทยาลัย', 'เมือง', 'อำเภอ', 'จังหวัด', 'ประเทศไทย', 'ไทย', 'ศึกษา', 'วิจัย', 'พัฒนา', 'ระบบ'
+        ]);
+
+        const advisors = [];
+        const advisorRanges = [];
+        let match;
+        while ((match = advisorRegex.exec(cleanText)) !== null) {
+          const fullMatch = match[1].replace(/[ \t]+/g, ' ').trim();
+          const firstName = match[2];
+          const lastName = match[3].replace(/[ \t]+/g, ' ').trim();
+          if (advisorNonNameWords.has(firstName) || advisorNonNameWords.has(lastName)) continue;
+
+          const startIdx = match.index + match[0].length - match[1].length;
+          advisorRanges.push([startIdx, startIdx + match[1].length]);
+          if (!advisors.includes(fullMatch)) advisors.push(fullMatch);
+        }
+
+        // รองรับกรณีอาจารย์เป็นชื่อภาษาอังกฤษพร้อมยศทางวิชาการ
+        if (!advisors.length) {
+          const enAdvisorRegex = new RegExp(
+            `${advisorBoundary}((?:(?:Assoc\\.?|Asst\\.?|Associate|Assistant)[ \\t]+)?(?:Prof\\.?|Professor|Dr\\.|Doctor|Lect\\.?|Lecturer)(?:[ \\t]*(?:Dr\\.|Ph\\.?D\\.?))?[ \\t]+([A-Z][a-zA-Z-]+)[ \\t]+([A-Z][a-zA-Z-]+))`,
+            'g'
+          );
+          while ((match = enAdvisorRegex.exec(cleanText)) !== null) {
+            const fullMatch = match[1].replace(/[ \t]+/g, ' ').trim();
+            if (!advisors.includes(fullMatch)) advisors.push(fullMatch);
+          }
+        }
+
+        // 2. ลบช่วงที่จับเป็นอาจารย์ออกก่อน เพื่อไม่ให้ชื่ออาจารย์ที่มีคำว่า นาย/นาง หลุดไปอยู่ในชื่อรุ่นพี่
+        let textForSeniors = cleanText;
+        for (let i = advisorRanges.length - 1; i >= 0; i--) {
+          const [start, end] = advisorRanges[i];
+          textForSeniors = `${textForSeniors.slice(0, start)}${' '.repeat(end - start)}${textForSeniors.slice(end)}`;
+        }
+
+        const seniorNonNameFirstWords = new Set([
+          'นายก', 'นายกรัฐมนตรี', 'นายกเทศมนตรี', 'นายกองค์การ', 'นายกสมาคม', 'นายกสโมสร',
+          'นายจ้าง', 'นายหน้า', 'นายทุน', 'นายทะเบียน', 'นายสถานี', 'นายอำเภอ', 'นายช่าง',
+          'นายตรวจ', 'นายท้าย', 'นายทวาร', 'นายประกัน', 'นายแบบ', 'นายพราน', 'นายห้าง',
+          'นายเวร', 'นายประตู', 'นายสนาม', 'นายร้อย', 'นายพัน', 'นายพล', 'นายสิบ',
+          'นายทหาร', 'นายตำรวจ', 'นายแพทย์', 'นายสัตวแพทย์',
+          'นางแบบ', 'นางเอก', 'นางฟ้า', 'นางงาม', 'นางพยาบาล', 'นางกำนัล', 'นางสนม',
+          'นางไม้', 'นางพญา', 'นางกวัก'
+        ]);
+
+        // จับคำนำหน้า (เช่น นายชื่อติด เว้นวรรคนามสกุล หรือมีเว้นวรรคหลังคำนำหน้า)
+        const seniorRegex = new RegExp(
+          `${seniorBoundary}((นาย|นางสาว|น\\.ส\\.|นาง)[ \\t]*(${thaiWord})[ \\t]+(${thaiSurname}))`,
+          'g'
+        );
+        const seniors = [];
+        while ((match = seniorRegex.exec(textForSeniors)) !== null) {
+          const prefix = match[2];
+          const firstName = match[3];
+          const lastName = match[4].replace(/[ \t]+/g, ' ').trim();
+          const combinedPrefixWord = `${prefix}${firstName}`;
+
+          if (seniorNonNameFirstWords.has(combinedPrefixWord) || seniorNonNameFirstWords.has(firstName)) {
+            continue;
+          }
+          const formattedName = `${prefix}${firstName} ${lastName}`;
+          if (!seniors.includes(formattedName)) seniors.push(formattedName);
+        }
+
+        // 3. จับรุ่นปีพร้อมตัวกรองแยกปีการศึกษาออกจากปีข้อมูลย้อนหลัง ปีพยากรณ์ และปีอ้างอิง
+        const gradYear = extractFilteredGradYear(cleanText, abstractStartCharIdx);
+
+        return {
+          seniorName: seniors.join(', '),
+          gradYear,
+          advisorName: advisors.join(', '),
+          abstractText
+        };
+      }
+
+      extractTextButton.addEventListener('click', async () => {
+        let rawText = abstractInput.value;
+        if (!rawText.trim() && navigator.clipboard && navigator.clipboard.readText) {
+          try {
+            const clipText = await navigator.clipboard.readText();
+            if (clipText && clipText.trim()) {
+              rawText = clipText;
+              abstractInput.value = clipText;
+            }
+          } catch (_) {
+            // ข้ามหากเบราว์เซอร์ไม่อนุญาตให้อ่านคลิปบอร์ด
+          }
+        }
+
+        if (!rawText.trim()) {
+          setStatus('กรุณาวางข้อความในช่องบทคัดย่อก่อนกดปุ่มแยกข้อความ');
+          abstractInput.focus();
+          return;
+        }
+
+        const extracted = extractProjectMetadata(rawText);
+        const foundParts = [];
+        const missingParts = [];
+
+        if (extracted.seniorName) {
+          seniorNameInput.value = extracted.seniorName;
+          foundParts.push(`ชื่อรุ่นพี่: ${extracted.seniorName}`);
+        } else {
+          missingParts.push('ชื่อรุ่นพี่');
+        }
+
+        if (extracted.gradYear) {
+          gradYearInput.value = extracted.gradYear;
+          foundParts.push(`รุ่นปี: ${extracted.gradYear}`);
+        } else {
+          missingParts.push('รุ่นปี');
+        }
+
+        if (extracted.advisorName) {
+          advisorNameInput.value = extracted.advisorName;
+          foundParts.push(`ชื่ออาจารย์: ${extracted.advisorName}`);
+        } else {
+          missingParts.push('ชื่ออาจารย์');
+        }
+
+        if (extracted.abstractText && extracted.abstractText !== rawText.trim()) {
+          previousRawAbstract = rawText;
+          abstractInput.value = extracted.abstractText;
+          restoreAbstractButton.hidden = false;
+          foundParts.push('คัดแยกเฉพาะส่วนบทคัดย่อแล้ว');
+        } else if (extracted.abstractText) {
+          foundParts.push('พบบทคัดย่อ');
+        }
+
+        if (foundParts.length) {
+          const suffix = missingParts.length ? ` (ไม่พบ: ${missingParts.join(', ')})` : '';
+          setStatus(`แยกข้อความสำเร็จ — ${foundParts.join(' | ')}${suffix}`, true);
+        } else {
+          setStatus('ไม่พบชื่อรุ่นพี่ รุ่นปี หรือชื่ออาจารย์ในข้อความที่วาง');
+        }
+      });
+
+      restoreAbstractButton.addEventListener('click', () => {
+        if (!previousRawAbstract) return;
+        abstractInput.value = previousRawAbstract;
+        restoreAbstractButton.hidden = true;
+        setStatus('คืนค่าข้อความบทคัดย่อเดิมเรียบร้อยแล้ว', true);
+      });
+
+      abstractInput.addEventListener('input', () => {
+        restoreAbstractButton.hidden = true;
+      });
+
       function formatBytes(bytes) {
         if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
         return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
@@ -552,12 +1001,11 @@
         if (!file) return;
         if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
           fileInput.value = '';
-          statusMessage.textContent = 'กรุณาเลือกไฟล์ PDF';
-          statusMessage.classList.add('is-visible');
+          setStatus('กรุณาเลือกไฟล์ PDF');
           return;
         }
 
-        statusMessage.classList.remove('is-visible');
+        statusMessage.classList.remove('is-visible', 'is-success');
         const transfer = new DataTransfer();
         transfer.items.add(file);
         fileInput.files = transfer.files;
@@ -599,12 +1047,11 @@
 
       form.addEventListener('submit', (event) => {
         event.preventDefault();
-        statusMessage.classList.add('is-visible');
         if (!form.reportValidity()) {
-          statusMessage.textContent = 'กรุณากรอกข้อมูลที่มีเครื่องหมาย * และเลือกไฟล์ PDF ให้ครบ';
+          setStatus('กรุณากรอกข้อมูลที่มีเครื่องหมาย * และเลือกไฟล์ PDF ให้ครบ');
           return;
         }
-        statusMessage.textContent = 'ข้อมูลครบแล้ว แต่ยังบันทึกลงฐานข้อมูลไม่ได้ เนื่องจากโปรเจกต์นี้ยังไม่มี Flask upload endpoint';
+        setStatus('ข้อมูลครบแล้ว แต่ยังบันทึกลงฐานข้อมูลไม่ได้ เนื่องจากโปรเจกต์นี้ยังไม่มี Flask upload endpoint');
       });
 
       window.addEventListener('beforeunload', () => {

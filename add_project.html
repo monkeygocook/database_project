@@ -691,6 +691,50 @@
         });
       }
 
+      // รวมบรรทัดที่ถูกตัดตามความกว้างหน้ากระดาษใน PDF ให้กลับเป็นย่อหน้าเดียวต่อเนื่อง เหมือนในไฟล์ต้นฉบับ
+      function reflowAbstractLines(collected) {
+        const isThai = (ch) => /[\u0E00-\u0E7F]/.test(ch || '');
+        const sentenceStartRegex = /^(?:อย่างไรก็ตาม|นอกจากนี้|ดังนั้น|ทั้งนี้|จากนั้น)/;
+        const joinLines = (a, b) => {
+          if (/-$/.test(a)) return a + b;
+          if (sentenceStartRegex.test(b)) return `${a} ${b}`;
+          return isThai(a.slice(-1)) && isThai(b[0]) ? a + b : `${a} ${b}`;
+        };
+
+        const blocks = [];
+        let current = [];
+        for (const line of collected) {
+          if (line) current.push(line);
+          else if (current.length) { blocks.push(current); current = []; }
+        }
+        if (current.length) blocks.push(current);
+        if (!blocks.length) return '';
+
+        // กรณี PDF ให้ทุกบรรทัดมีบรรทัดว่างคั่น และความยาวใกล้เคียงกัน แสดงว่าเป็นข้อความที่ตัดบรรทัดตามหน้ากระดาษ ไม่ใช่หลายย่อหน้า
+        const maxAll = Math.max(...blocks.flat().map((l) => l.length));
+        const looksWrapped = blocks.length >= 3
+          && blocks.every((b) => b.length === 1)
+          && blocks.filter((b) => b[0].length >= maxAll * 0.75).length >= blocks.length * 0.6;
+        const groups = looksWrapped ? [blocks.flat()] : blocks;
+
+        const paragraphs = [];
+        for (const lines of groups) {
+          const maxLen = Math.max(...lines.map((l) => l.length));
+          let paragraph = lines[0];
+          for (let i = 1; i < lines.length; i++) {
+            // บรรทัดที่สั้นกว่าบรรทัดอื่นมากคือท้ายย่อหน้า ให้เริ่มย่อหน้าใหม่
+            if (lines[i - 1].length < maxLen * 0.6) {
+              paragraphs.push(paragraph);
+              paragraph = lines[i];
+            } else {
+              paragraph = joinLines(paragraph, lines[i]);
+            }
+          }
+          paragraphs.push(paragraph);
+        }
+        return paragraphs.join('\n\n');
+      }
+
       function extractAbstractBody(cleanText) {
         const lines = cleanText.split('\n');
         const lineOffsets = [];
@@ -801,7 +845,7 @@
         }
 
         while (collected.length && !collected[collected.length - 1]) collected.pop();
-        const body = collected.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+        const body = reflowAbstractLines(collected).replace(/\n{3,}/g, '\n\n').trim();
         const isMeaningful = body.length >= 35;
         return {
           abstractText: isMeaningful ? body : '',
@@ -1349,7 +1393,7 @@
                 const isSmallSuperscript = fontSize < 8.5;
 
                 if (prevY !== null && y !== null && yDiff > lineBreakThreshold && !startsWithCombining) {
-                  pageOut += '\n';
+                  if (!pageOut.endsWith('\n')) pageOut += '\n';
                   prevEndX = null;
                 } else if (
                   !startsWithCombining &&

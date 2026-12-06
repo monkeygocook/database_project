@@ -1080,9 +1080,11 @@
           missingParts.push('ชื่อรุ่นพี่');
         }
 
-        if (extracted.gradYear) {
-          gradYearInput.value = extracted.gradYear;
-          foundParts.push(`รุ่นปี: ${extracted.gradYear}`);
+        const currentFile = fileInput.files && fileInput.files[0];
+        const finalGradYear = yearFromFileName(currentFile ? currentFile.name : '') || extracted.gradYear;
+        if (finalGradYear) {
+          gradYearInput.value = finalGradYear;
+          foundParts.push(`รุ่นปี: ${finalGradYear}`);
         } else {
           missingParts.push('รุ่นปี');
         }
@@ -1460,6 +1462,18 @@
         if (event.key === 'Escape' && !extractModal.hidden) closeExtractModal();
       });
 
+      // สร้างรุ่นปี พ.ศ. จาก "เลข 2 หลักแรกของปี พ.ศ. ปัจจุบัน" + "เลข 2 หลักในชื่อไฟล์"
+      // เช่น ปีนี้ 2569 และชื่อไฟล์มี 65 => 2565 / ปี 2609 และชื่อไฟล์มี 06 => 2606
+      function yearFromFileName(fileName) {
+        const name = String(fileName || '')
+          .replace(/\.[^.\\/]+$/, '')
+          .replace(/[๐-๙]/g, (d) => String('๐๑๒๓๔๕๖๗๘๙'.indexOf(d)));
+        const match = name.match(/(?<!\d)(\d{2})(?!\d)/);
+        if (!match) return '';
+        const buddhistYear = new Date().getFullYear() + 543;
+        return `${String(buddhistYear).slice(0, 2)}${match[1]}`;
+      }
+
       function formatBytes(bytes) {
         if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
         return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
@@ -1489,6 +1503,9 @@
         previewUrl = URL.createObjectURL(file);
         filePreview.src = previewUrl;
         filePreview.classList.add('is-visible');
+
+        const fileYear = yearFromFileName(file.name);
+        if (fileYear) gradYearInput.value = fileYear;
       }
 
       document.getElementById('choose-file').addEventListener('click', () => fileInput.click());

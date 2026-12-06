@@ -640,9 +640,24 @@
 
       function normalizeForExtraction(rawText) {
         const thaiDigits = '๐๑๒๓๔๕๖๗๘๙';
+        const thaiPuaMap = {
+          '\uF700': '\u0E10', '\uF701': '\u0E34', '\uF702': '\u0E35', '\uF703': '\u0E36',
+          '\uF704': '\u0E37', '\uF705': '\u0E48', '\uF706': '\u0E49', '\uF707': '\u0E4A',
+          '\uF708': '\u0E4B', '\uF709': '\u0E4C', '\uF70A': '\u0E48', '\uF70B': '\u0E49',
+          '\uF70C': '\u0E4A', '\uF70D': '\u0E4B', '\uF70E': '\u0E4C', '\uF70F': '\u0E0D',
+          '\uF710': '\u0E31', '\uF711': '\u0E4D', '\uF712': '\u0E47', '\uF713': '\u0E48',
+          '\uF714': '\u0E49', '\uF715': '\u0E4A', '\uF716': '\u0E4B', '\uF717': '\u0E4C',
+          '\uF718': '\u0E38', '\uF719': '\u0E39', '\uF71A': '\u0E3A'
+        };
         return rawText
+          .normalize('NFC')
+          .replace(/[\uF700-\uF71A]/g, (ch) => thaiPuaMap[ch] || ch)
+          .replace(/\u0E4D\u0E32/g, '\u0E33')
+          .replace(/([\u0E48-\u0E4C])([\u0E31\u0E34-\u0E3A])/g, '$2$1')
           .replace(/[๐-๙]/g, (digit) => String(thaiDigits.indexOf(digit)))
-          .replace(/[\u200B-\u200D\uFEFF]/g, '')
+          .replace(/[\u00AD\u200B-\u200F\u202A-\u202E\u2060\uFEFF]/g, '')
+          .replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, ' ')
+          .replace(/[ \t]+([\u0E31\u0E34-\u0E3A\u0E47-\u0E4E])/g, '$1')
           .replace(/\r\n?/g, '\n')
           .replace(/[*_`~]/g, '')
           .replace(/^[ \t]*#{1,6}[ \t]*/gm, '')
@@ -1020,8 +1035,11 @@
         };
       }
 
-      function applyExtractedMetadata(rawText) {
-        const extracted = extractProjectMetadata(rawText);
+      function hasAnyExtractedField(extracted) {
+        return Boolean(extracted.seniorName || extracted.gradYear || extracted.advisorName || extracted.abstractText);
+      }
+
+      function applyExtractedResult(extracted) {
         const foundParts = [];
         const missingParts = [];
 
@@ -1061,6 +1079,275 @@
         }
       }
 
+      function applyExtractedMetadata(rawText) {
+        applyExtractedResult(extractProjectMetadata(rawText));
+      }
+
+      let pdfJsLoaderPromise = null;
+      function loadScriptTag(src) {
+        return new Promise((resolve, reject) => {
+          const script = document.createElement('script');
+          script.src = src;
+          script.async = true;
+          script.onload = resolve;
+          script.onerror = () => reject(new Error(`Failed to load ${src}`));
+          document.head.append(script);
+        });
+      }
+
+      function ensurePdfJsLoaded() {
+        if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+        if (!pdfJsLoaderPromise) {
+          const base = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174';
+          pdfJsLoaderPromise = (async () => {
+            await loadScriptTag(`${base}/pdf.min.js`);
+            if (location.protocol === 'file:' && !window.pdfjsWorker) {
+              try {
+                await loadScriptTag(`${base}/pdf.worker.min.js`);
+              } catch (_) {}
+            }
+            if (window.pdfjsLib) {
+              window.pdfjsLib.GlobalWorkerOptions.workerSrc = `${base}/pdf.worker.min.js`;
+            }
+            return window.pdfjsLib;
+          })().catch((error) => {
+            pdfJsLoaderPromise = null;
+            throw error;
+          });
+        }
+        return pdfJsLoaderPromise;
+      }
+
+      async function decompressFlateBytes(bytes) {
+        if (typeof DecompressionStream === 'undefined') return null;
+        for (const format of ['deflate', 'deflate-raw']) {
+          try {
+            const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream(format));
+            const buffer = await new Response(stream).arrayBuffer();
+            return new Uint8Array(buffer);
+          } catch (_) {}
+        }
+        return null;
+      }
+
+      function decodeHexToUnicode(hex) {
+        const clean = hex.replace(/\s+/g, '');
+        if (!clean) return '';
+        if (clean.length % 4 === 0 && clean.length >= 4) {
+          let out = '';
+          for (let i = 0; i < clean.length; i += 4) {
+            out += String.fromCharCode(parseInt(clean.slice(i, i + 4), 16));
+          }
+          return out;
+        }
+        let out = '';
+        for (let i = 0; i < clean.length; i += 2) {
+          const code = parseInt(clean.slice(i, i + 2), 16);
+          out += code >= 0xA1 && code <= 0xFB ? String.fromCharCode(0x0E00 + (code - 0xA0)) : String.fromCharCode(code);
+        }
+        return out;
+      }
+
+      function parseToUnicodeCMap(text, cmap) {
+        const bfcharBlocks = text.matchAll(/beginbfchar([\s\S]*?)endbfchar/g);
+        for (const block of bfcharBlocks) {
+          for (const pair of block[1].matchAll(/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/g)) {
+            cmap.set(pair[1].toUpperCase(), decodeHexToUnicode(pair[2]));
+          }
+        }
+        const bfrangeBlocks = text.matchAll(/beginbfrange([\s\S]*?)endbfrange/g);
+        for (const block of bfrangeBlocks) {
+          for (const row of block[1].matchAll(/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/g)) {
+            const start = parseInt(row[1], 16);
+            const end = parseInt(row[2], 16);
+            let dst = parseInt(row[3], 16);
+            const width = row[1].length;
+            const dstWidth = Math.max(4, row[3].length);
+            for (let code = start; code <= end && code - start < 512; code++, dst++) {
+              const key = code.toString(16).toUpperCase().padStart(width, '0');
+              cmap.set(key, decodeHexToUnicode(dst.toString(16).padStart(dstWidth, '0')));
+            }
+          }
+        }
+      }
+
+      function decodePdfTextOperators(content, cmap) {
+        const lines = [];
+        const decodeHexOperand = (hexStr) => {
+          const clean = hexStr.replace(/\s+/g, '').toUpperCase();
+          if (!clean) return '';
+          if (cmap.size) {
+            const sampleKeyLen = cmap.keys().next().value.length;
+            if (clean.length % sampleKeyLen === 0) {
+              let out = '';
+              let matched = 0;
+              for (let i = 0; i < clean.length; i += sampleKeyLen) {
+                const token = clean.slice(i, i + sampleKeyLen);
+                if (cmap.has(token)) {
+                  out += cmap.get(token);
+                  matched++;
+                }
+              }
+              if (matched > 0) return out;
+            }
+          }
+          return decodeHexToUnicode(clean);
+        };
+
+        const decodeLiteralOperand = (lit) => {
+          const unescaped = lit
+            .replace(/\\n/g, '\n')
+            .replace(/\\r/g, '\r')
+            .replace(/\\t/g, '\t')
+            .replace(/\\\(/g, '(')
+            .replace(/\\\)/g, ')')
+            .replace(/\\\\/g, '\\')
+            .replace(/\\([0-7]{1,3})/g, (_, oct) => String.fromCharCode(parseInt(oct, 8)));
+          if (unescaped.startsWith('\xFE\xFF')) {
+            let out = '';
+            for (let i = 2; i + 1 < unescaped.length; i += 2) {
+              out += String.fromCharCode((unescaped.charCodeAt(i) << 8) | unescaped.charCodeAt(i + 1));
+            }
+            return out;
+          }
+          let out = '';
+          for (let i = 0; i < unescaped.length; i++) {
+            const code = unescaped.charCodeAt(i);
+            out += code >= 0xA1 && code <= 0xFB ? String.fromCharCode(0x0E00 + (code - 0xA0)) : unescaped[i];
+          }
+          return out;
+        };
+
+        for (const btBlock of content.matchAll(/BT([\s\S]*?)ET/g)) {
+          let currentLine = '';
+          const body = btBlock[1];
+          const opRegex = /(\[(?:[^[\]]|\[[^\]]*\])*\])\s*TJ|\((?:\\.|[^\\()])*\)\s*(?:Tj|'|")|<([0-9A-Fa-f\s]+)>\s*(?:Tj|'|")|\bT\*|\bTd|\bTD|\bTm/g;
+          let op;
+          while ((op = opRegex.exec(body)) !== null) {
+            const raw = op[0];
+            if (raw === 'T*' || raw === 'Td' || raw === 'TD' || raw === 'Tm') {
+              if (currentLine.trim()) {
+                lines.push(currentLine.trim());
+                currentLine = '';
+              }
+              continue;
+            }
+            if (op[1]) {
+              for (const part of op[1].matchAll(/<([0-9A-Fa-f\s]+)>|\((?:\\.|[^\\()])*\)|(-?\d+(?:\.\d+)?)/g)) {
+                if (part[1]) {
+                  currentLine += decodeHexOperand(part[1]);
+                } else if (part[2]) {
+                  if (parseFloat(part[2]) < -180 && currentLine && !currentLine.endsWith(' ')) {
+                    currentLine += ' ';
+                  }
+                } else {
+                  currentLine += decodeLiteralOperand(part[0].slice(1, -1));
+                }
+              }
+            } else if (op[2]) {
+              currentLine += decodeHexOperand(op[2]);
+            } else if (raw.startsWith('(')) {
+              const litEnd = raw.lastIndexOf(')');
+              currentLine += decodeLiteralOperand(raw.slice(1, litEnd));
+            }
+          }
+          if (currentLine.trim()) lines.push(currentLine.trim());
+        }
+        return lines.join('\n');
+      }
+
+      async function extractTextWithBuiltInPdfParser(arrayBuffer) {
+        const bytes = new Uint8Array(arrayBuffer);
+        const latin1 = new TextDecoder('latin1').decode(bytes);
+        const streamMatches = [...latin1.matchAll(/stream\r?\n([\s\S]*?)\r?\n?endstream/g)];
+        const decompressedTexts = [];
+        const cmap = new Map();
+
+        for (const match of streamMatches) {
+          const dictSlice = latin1.slice(Math.max(0, match.index - 400), match.index);
+          const streamOffset = match.index + match[0].indexOf(match[1]);
+          const streamBytes = bytes.slice(streamOffset, streamOffset + match[1].length);
+
+          let text = '';
+          if (/\/FlateDecode\b/.test(dictSlice)) {
+            const inflated = await decompressFlateBytes(streamBytes);
+            if (inflated) text = new TextDecoder('latin1').decode(inflated);
+          } else {
+            text = match[1];
+          }
+          if (!text) continue;
+          if (/beginbfchar|beginbfrange/.test(text)) {
+            parseToUnicodeCMap(text, cmap);
+          }
+          if (/\bBT\b/.test(text) && /\bET\b/.test(text)) {
+            decompressedTexts.push(text);
+          }
+        }
+
+        return decompressedTexts
+          .map((content) => decodePdfTextOperators(content, cmap))
+          .filter(Boolean)
+          .join('\n');
+      }
+
+      async function extractTextFromPdfFile(file) {
+        const arrayBuffer = await file.arrayBuffer();
+        try {
+          const pdfjs = await ensurePdfJsLoaded();
+          if (pdfjs) {
+            const pdf = await pdfjs.getDocument({ data: new Uint8Array(arrayBuffer) }).promise;
+            const pageTexts = [];
+            for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+              const page = await pdf.getPage(pageNum);
+              const content = await page.getTextContent();
+              let pageOut = '';
+              let prevY = null;
+              let prevEndX = null;
+              for (const item of content.items) {
+                if (!item || typeof item.str !== 'string') continue;
+                const tr = Array.isArray(item.transform) ? item.transform : null;
+                const x = tr ? tr[4] : null;
+                const y = tr ? tr[5] : null;
+                const fontSize = tr ? Math.max(Math.abs(tr[0]) || 0, Math.abs(tr[3]) || 0, item.height || 0, 10) : 10;
+
+                if (prevY !== null && y !== null && Math.abs(y - prevY) > Math.max(4, fontSize * 0.45)) {
+                  pageOut += '\n';
+                  prevEndX = null;
+                } else if (
+                  prevEndX !== null &&
+                  x !== null &&
+                  x - prevEndX > fontSize * 0.18 &&
+                  pageOut &&
+                  !pageOut.endsWith('\n') &&
+                  !pageOut.endsWith(' ') &&
+                  item.str &&
+                  !item.str.startsWith(' ')
+                ) {
+                  pageOut += ' ';
+                }
+                pageOut += item.str;
+                if (item.hasEOL) {
+                  pageOut += '\n';
+                  prevEndX = null;
+                } else if (x !== null && typeof item.width === 'number') {
+                  prevEndX = x + item.width;
+                } else {
+                  prevEndX = null;
+                }
+                if (y !== null) prevY = y;
+              }
+              if (pageOut.trim()) pageTexts.push(pageOut.trim());
+            }
+            const combined = pageTexts.join('\n\n');
+            if (combined.trim()) return combined;
+          }
+        } catch (_) {
+          // หากโหลด pdf.js ไม่ได้ (เช่น ออฟไลน์) ให้ใช้ตัวอ่าน PDF ในตัวแทน
+        }
+
+        return extractTextWithBuiltInPdfParser(arrayBuffer);
+      }
+
       function openExtractModal() {
         extractSource.value = '';
         extractModal.hidden = false;
@@ -1072,12 +1359,30 @@
       }
 
       extractTextButton.addEventListener('click', async () => {
+        const selectedFile = fileInput.files && fileInput.files[0];
+        if (selectedFile) {
+          setStatus('กำลังอ่านข้อความจากไฟล์ PDF...', true);
+          try {
+            const pdfText = await extractTextFromPdfFile(selectedFile);
+            if (pdfText && pdfText.trim()) {
+              const pdfExtracted = extractProjectMetadata(pdfText);
+              if (hasAnyExtractedField(pdfExtracted)) {
+                applyExtractedResult(pdfExtracted);
+                return;
+              }
+            }
+          } catch (_) {}
+        }
+
         if (navigator.clipboard && navigator.clipboard.readText) {
           try {
             const clipText = await navigator.clipboard.readText();
             if (clipText && clipText.trim()) {
-              applyExtractedMetadata(clipText);
-              return;
+              const clipExtracted = extractProjectMetadata(clipText);
+              if (hasAnyExtractedField(clipExtracted)) {
+                applyExtractedResult(clipExtracted);
+                return;
+              }
             }
           } catch (_) {
             // หากเบราว์เซอร์ไม่อนุญาตให้อ่านคลิปบอร์ดอัตโนมัติ ให้เปิดกล่องวางข้อความเฉพาะของปุ่มแทน

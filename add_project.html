@@ -677,15 +677,18 @@
         ['กฤษฎา', 'พรหมสุทธิรักษ์']
       ];
 
+      function toPdfTolerantThaiRegexSource(text) {
+        return text
+          .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+          .replace(/ำ/g, '(?:ำ|า)');
+      }
+
       function isKnownAdvisorLine(trimmed) {
-        const normalized = trimmed.replace(/[ \t]+/g, ' ');
-        return KNOWN_ADVISORS.some(([first, last]) => (
-          normalized === `${first} ${last}` ||
-          normalized === `นาย${first} ${last}` ||
-          normalized === `นางสาว${first} ${last}` ||
-          normalized === `น.ส.${first} ${last}` ||
-          normalized === `นาง${first} ${last}`
-        ));
+        const compact = trimmed.replace(/[ \t]+/g, '').replace(/^(?:นาย|นางสาว|น\.ส\.|นาง)/, '');
+        return KNOWN_ADVISORS.some(([first, last]) => {
+          const pattern = new RegExp(`^${toPdfTolerantThaiRegexSource(first + last)}$`);
+          return pattern.test(compact);
+        });
       }
 
       function extractAbstractBody(cleanText) {
@@ -699,7 +702,7 @@
 
         const explicitHeadingRegex = /^(?:บทคัดย่อ(?:\s*\(ภาษาไทย\)|\s*ภาษาไทย)?)\s*:?\s*$/i;
         const inlineHeadingRegex = /^(?:บทคัดย่อ(?:\s*\(ภาษาไทย\)|\s*ภาษาไทย)?)\s*[:：]\s*(.+)$/i;
-        const stopHeadingRegex = /^(?:abstract(?:\s*\(english\))?|กิตติกรรมประกาศ|สารบัญ(?:ตาราง|ภาพ)?|บทที่\s*[1๑]|บทนำ|เอกสารอ้างอิง|บรรณานุกรม|ภาคผนวก|ประวัติผู้จัดทำ|คำสำคัญ|keywords?)\s*(?:[:：]|$)/i;
+        const stopHeadingRegex = /^(?:abstract(?:\s*\(english\))?|กิตติกรรมประกาศ|สารบัญ(?:ตาราง|ภาพ)?|บทที่\s*[1๑]|บทนำ|เอกสารอ้างอิง|บรรณานุกรม|ภาคผนวก|ประวัติผู้จัดทำ|ค[ำา]ส[ำา]คัญ|keywords?)\s*(?:[:：]|$)/i;
         const metadataLineRegex = /^(?:ชื่อเรื่อง|ชื่อโครงงาน|ชื่อปริญญานิพนธ์|ชื่อวิทยานิพนธ์|หัวข้อโครงงาน|ผู้จัดทำ|จัดทำโดย|ผู้เสนอ|เสนอต่อ|อาจารย์ที่ปรึกษา(?:หลัก|ร่วม|โครงงาน)?|ที่ปรึกษา(?:หลัก|ร่วม|โครงงาน)?|คณะกรรมการ|สาขาวิชา|ภาควิชา|คณะ|มหาวิทยาลัย|สถาบัน|วิทยาลัย|หลักสูตร|ปริญญา|รหัสนักศึกษา|รหัสประจำตัว|ปีการศึกษา|รุ่นปี|ภาคการศึกษา|เป็นส่วนหนึ่งของ|ลิขสิทธิ์|พ\.ศ\.)\b/;
         const abstractStarterRegex = /^(?:โครงงาน(?:ฉบับ|พิเศษ|วิศวกรรม|วิจัย)?นี้|ปริญญานิพนธ์นี้|วิทยานิพนธ์นี้|สารนิพนธ์นี้|จุลนิพนธ์นี้|โปรเจกต์นี้|งานวิจัยนี้|การวิจัยนี้|การศึกษานี้|การศึกษาครั้งนี้|โครงการนี้|รายงานนี้|ระบบนี้|วัตถุประสงค์ของ(?:โครงงาน|งานวิจัย|การศึกษา)|มี(?:วัตถุประสงค์|จุดประสงค์)(?:หลัก)?เพื่อ|มีวัตถุประสงค์ในการ|มีจุดมุ่งหมายเพื่อ|จัดทำขึ้นเพื่อ|พัฒนาขึ้นเพื่อ|สร้างขึ้นเพื่อ|ออกแบบขึ้นเพื่อ|ผู้จัดทำ(?:จึง|ได้)|จากปัญหาดังกล่าว|จากเหตุผลข้างต้น|ในปัจจุบัน|ปัจจุบันนี้|ปัจจุบัน\b|เพื่อ(?:พัฒนา|ศึกษา|ออกแบบ|สร้าง|วิเคราะห์|ปรับปรุง|แก้ปัญหา|พยากรณ์|ทำนาย|เปรียบเทียบ|ประเมิน))/;
         const abstractBodyCueRegex = /(?:โครงงานนี้|งานวิจัยนี้|การศึกษานี้|ทำเพื่อ|มีวัตถุประสงค์|จัดทำขึ้น|พัฒนา|ออกแบบ|ทดลอง|ทดสอบ|ประเมินผล|ผลลัพธ์|ผลการทดลอง|ผลการศึกษา|พบว่า|ประสิทธิภาพ|ความแม่นยำ|พยากรณ์|ทำนาย|วิเคราะห์|ฐานข้อมูล|แอปพลิเคชัน|อัลกอริทึม|ระบบ|ดังนั้น|สรุปได้ว่า)/g;
@@ -943,11 +946,13 @@
           }
         }
 
-        // จับรายชื่ออาจารย์ที่ระบุไว้โดยตรง แม้ไม่มีคำนำหน้ายศทางวิชาการนำหน้า
-        const knownAdvisorFollow = '(?=$|[\\s:;,()\\[\\]{}"\'/\\-–—]|(?:และ|กับ|หรือ))';
+        // จับรายชื่ออาจารย์ที่ระบุไว้โดยตรง แม้ไม่มีคำนำหน้ายศทางวิชาการนำหน้า หรือมีข้อความจาก PDF แยก/ติดกัน
+        const knownAdvisorFollow = '(?=$|[\\s:;,()\\[\\]{}"\'/\\-–—0-9\\u00B2\\u00B3\\u00B9\\u2070-\\u2079*†]|(?:และ|กับ|หรือ))';
         for (const [first, last] of KNOWN_ADVISORS) {
+          const firstPat = toPdfTolerantThaiRegexSource(first);
+          const lastPat = toPdfTolerantThaiRegexSource(last);
           const knownRegex = new RegExp(
-            `${advisorBoundary}((?:(?:นาย|นางสาว|น\\.ส\\.|นาง)[ \\t]*)?${first}[ \\t]+${last})${knownAdvisorFollow}`,
+            `${advisorBoundary}((?:(?:นาย|นางสาว|น\\.ส\\.|นาง)[ \\t]*)?${firstPat}[ \\t]+${lastPat})${knownAdvisorFollow}`,
             'g'
           );
           while ((match = knownRegex.exec(cleanText)) !== null) {
@@ -967,6 +972,27 @@
               }
             }
           }
+        }
+
+        // Fallback ต่อบรรทัดแบบตัดช่องว่าง (รองรับกรณี PDF แยกพยางค์ด้วยช่องว่าง หรือสองชื่อติดกันโดยไม่มีช่องว่าง)
+        const cleanLines = cleanText.split('\n');
+        let lineCursor = 0;
+        for (const line of cleanLines) {
+          const lineCompact = line.replace(/[ \t]+/g, '');
+          for (const [first, last] of KNOWN_ADVISORS) {
+            const canonicalName = `${first} ${last}`;
+            const alreadyCaptured = advisorEntries.some((entry) => (
+              entry.name === canonicalName || entry.name.endsWith(` ${canonicalName}`) || entry.name.endsWith(`.${canonicalName}`)
+            ));
+            if (alreadyCaptured) continue;
+
+            const compactRegex = new RegExp(toPdfTolerantThaiRegexSource(first + last));
+            const compactMatch = compactRegex.exec(lineCompact);
+            if (compactMatch) {
+              advisorEntries.push({ name: canonicalName, index: lineCursor + compactMatch.index });
+            }
+          }
+          lineCursor += line.length + 1;
         }
 
         // รองรับกรณีอาจารย์เป็นชื่อภาษาอังกฤษพร้อมยศทางวิชาการ
@@ -1020,6 +1046,10 @@
           if (seniorNonNameFirstWords.has(combinedPrefixWord) || seniorNonNameFirstWords.has(firstName)) {
             continue;
           }
+          const isKnownAdvisorSenior = KNOWN_ADVISORS.some(([first, last]) => (
+            new RegExp(`^${toPdfTolerantThaiRegexSource(first + last)}$`).test(`${firstName}${lastName}`)
+          ));
+          if (isKnownAdvisorSenior) continue;
           const formattedName = `${prefix}${firstName} ${lastName}`;
           if (!seniors.includes(formattedName)) seniors.push(formattedName);
         }
@@ -1309,14 +1339,18 @@
                 const x = tr ? tr[4] : null;
                 const y = tr ? tr[5] : null;
                 const fontSize = tr ? Math.max(Math.abs(tr[0]) || 0, Math.abs(tr[3]) || 0, item.height || 0, 10) : 10;
+                const startsWithCombining = /^[\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]/.test(item.str);
+                const yDiff = prevY !== null && y !== null ? Math.abs(y - prevY) : 0;
+                const lineBreakThreshold = fontSize < 8.5 ? 9 : Math.max(5, fontSize * 0.5);
 
-                if (prevY !== null && y !== null && Math.abs(y - prevY) > Math.max(4, fontSize * 0.45)) {
+                if (prevY !== null && y !== null && yDiff > lineBreakThreshold && !startsWithCombining) {
                   pageOut += '\n';
                   prevEndX = null;
                 } else if (
+                  !startsWithCombining &&
                   prevEndX !== null &&
                   x !== null &&
-                  x - prevEndX > fontSize * 0.18 &&
+                  x - prevEndX > fontSize * 0.28 &&
                   pageOut &&
                   !pageOut.endsWith('\n') &&
                   !pageOut.endsWith(' ') &&

@@ -1463,12 +1463,13 @@
       });
 
       // สร้างรุ่นปี พ.ศ. จาก "เลข 2 หลักแรกของปี พ.ศ. ปัจจุบัน" + "เลข 2 หลักในชื่อไฟล์"
-      // เช่น ปีนี้ 2569 และชื่อไฟล์มี 65 => 2565 / ปี 2609 และชื่อไฟล์มี 06 => 2606
+      // เช่น ปีนี้ 2569 และชื่อไฟล์มี 65 => 2565 (หรือรหัสนักศึกษา 6510301007 => 2565) / ปี 2609 และชื่อไฟล์มี 06 => 2606
       function yearFromFileName(fileName) {
         const name = String(fileName || '')
           .replace(/\.[^.\\/]+$/, '')
           .replace(/[๐-๙]/g, (d) => String('๐๑๒๓๔๕๖๗๘๙'.indexOf(d)));
-        const match = name.match(/(?<!\d)(\d{2})(?!\d)/);
+        // 1) เลข 2 หลักที่ติดกันพอดี เช่น 65_project  2) ถ้าไม่มี ใช้ 2 หลักแรกของเลขยาว 5 หลักขึ้นไป เช่น รหัสนักศึกษา 6510301007
+        const match = name.match(/(?<!\d)(\d{2})(?!\d)/) || name.match(/(?<!\d)(\d{2})\d{3,}/);
         if (!match) return '';
         const buddhistYear = new Date().getFullYear() + 543;
         return `${String(buddhistYear).slice(0, 2)}${match[1]}`;

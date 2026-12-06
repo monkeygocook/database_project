@@ -1343,6 +1343,9 @@
                 const yDiff = prevY !== null && y !== null ? Math.abs(y - prevY) : 0;
                 const lineBreakThreshold = fontSize < 8.5 ? 9 : Math.max(5, fontSize * 0.5);
 
+                const isPureCombining = /^[\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]+$/.test(item.str.trim());
+                const isSmallSuperscript = fontSize < 8.5;
+
                 if (prevY !== null && y !== null && yDiff > lineBreakThreshold && !startsWithCombining) {
                   pageOut += '\n';
                   prevEndX = null;
@@ -1363,12 +1366,14 @@
                 if (item.hasEOL) {
                   pageOut += '\n';
                   prevEndX = null;
-                } else if (x !== null && typeof item.width === 'number') {
+                } else if (!isPureCombining && x !== null && typeof item.width === 'number') {
                   prevEndX = x + item.width;
-                } else {
+                } else if (!isPureCombining) {
                   prevEndX = null;
                 }
-                if (y !== null) prevY = y;
+                if (y !== null && !isPureCombining && !isSmallSuperscript && item.str.trim()) {
+                  prevY = y;
+                }
               }
               if (pageOut.trim()) pageTexts.push(pageOut.trim());
             }

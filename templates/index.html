@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f3f7f5">
+  <title>คลังโครงงาน | Project Archive</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/html_a.css') }}">
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="/" aria-label="Project Archive หน้าหลัก">
+      <span class="brand-mark" aria-hidden="true">P</span>
+      <span>Project Archive</span>
+    </a>
+    <nav class="site-nav" aria-label="เมนูหลัก">
+      <a class="nav-link is-current" href="/" aria-current="page">ค้นหาโครงงาน</a>
+      <a class="button button-outline button-small" href="/login">เข้าสู่ระบบ</a>
+    </nav>
+  </header>
+
+  <main class="page-container">
+    <section class="hero">
+      <p class="eyebrow">PROJECT ARCHIVE</p>
+      <h1>ค้นหาแรงบันดาลใจ<br><span class="text-accent">จากโครงงานรุ่นพี่</span></h1>
+      <p class="hero-copy">สำรวจผลงานที่ผ่านมา ค้นหาตามหัวข้อ รุ่นปี อาจารย์ที่ปรึกษา หรือประเภทโครงงาน</p>
+    </section>
+
+    <section class="search-panel" aria-labelledby="search-title">
+      <h2 id="search-title" class="section-title">ค้นหาโครงงาน</h2>
+      <form class="search-form" action="/" method="get">
+        <div class="form-field search-keyword">
+          <label for="q">คำค้นหา</label>
+          <input id="q" name="q" type="search" value="{{ request.args.get('q', '') }}" placeholder="เช่น ระบบจัดการข้อมูล">
+        </div>
+        <div class="filter-grid">
+          <div class="form-field">
+            <label for="batch">รุ่นปี</label>
+            <input id="batch" name="batch" type="text" value="{{ request.args.get('batch', '') }}" placeholder="เช่น 2567">
+          </div>
+          <div class="form-field">
+            <label for="advisor">อาจารย์ที่ปรึกษา</label>
+            <input id="advisor" name="advisor" type="text" value="{{ request.args.get('advisor', '') }}" placeholder="ชื่ออาจารย์">
+          </div>
+          <div class="form-field">
+            <label for="category">ประเภทโครงงาน</label>
+            <input id="category" name="category" type="text" value="{{ request.args.get('category', '') }}" placeholder="ประเภทหรือ tag">
+          </div>
+        </div>
+        <div class="search-actions">
+          <p class="field-note">กรอกเฉพาะตัวกรองที่ต้องการ ระบบจะค้นหาตามข้อมูลที่ระบุ</p>
+          <button class="button button-primary" type="submit">
+            <span aria-hidden="true">⌕</span> ค้นหาโครงงาน
+          </button>
+        </div>
+      </form>
+    </section>
+
+    <section class="results-section" aria-labelledby="results-title">
+      <div class="results-heading">
+        <div>
+          <p class="eyebrow">PROJECTS</p>
+          <h2 id="results-title" class="section-title">ผลการค้นหา</h2>
+        </div>
+        {% set result_projects = projects|default([], true) %}
+        {% if result_projects %}
+          <span class="result-count">{{ result_projects|length }} โครงงาน</span>
+        {% endif %}
+      </div>
+
+      {% if result_projects %}
+        <div class="project-grid">
+          {% for item in result_projects %}
+            <article class="project-card">
+              <div class="project-card-top">
+                <span class="project-symbol" aria-hidden="true">↗</span>
+                {% if item.category_name is defined and item.category_name %}
+                  <a class="tag" href="/?category={{ item.category_name|urlencode }}">{{ item.category_name }}</a>
+                {% endif %}
+              </div>
+              <h3><a href="/project/{{ item.project_id }}">{{ item.project_name|default('ไม่ระบุชื่อโครงงาน') }}</a></h3>
+              <p class="project-summary">
+                {% if item.abstract is defined and item.abstract %}
+                  {{ item.abstract|striptags|truncate(180, true, '…') }}
+                {% else %}
+                  ยังไม่มีบทคัดย่อ
+                {% endif %}
+              </p>
+              <div class="project-meta">
+                {% if item.grad_year is defined and item.grad_year %}
+                  <a class="tag tag-neutral" href="/?batch={{ item.grad_year|urlencode }}">รุ่นปี {{ item.grad_year }}</a>
+                {% endif %}
+                {% if item.advisor_name is defined and item.advisor_name %}
+                  <a class="tag tag-neutral" href="/?advisor={{ item.advisor_name|urlencode }}">{{ item.advisor_name }}</a>
+                {% endif %}
+              </div>
+              <a class="text-link" href="/project/{{ item.project_id }}">ดูรายละเอียด <span aria-hidden="true">→</span></a>
+            </article>
+          {% endfor %}
+        </div>
+      {% else %}
+        <div class="empty-state">
+          <span class="empty-icon" aria-hidden="true">⌕</span>
+          <h3>ยังไม่พบโครงงาน</h3>
+          <p>ลองเปลี่ยนคำค้นหาหรือล้างตัวกรอง แล้วค้นหาอีกครั้ง</p>
+          <a class="button button-outline" href="/">ล้างตัวกรอง</a>
+        </div>
+      {% endif %}
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <span>Project Archive</span>
+    <span>คลังข้อมูลโครงงาน</span>
+  </footer>
+</body>
+</html>

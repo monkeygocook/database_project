@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f3f7f5">
+  <title>เข้าสู่ระบบ | Project Archive</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/html_a.css') }}">
+</head>
+<body class="auth-page">
+  <header class="site-header">
+    <a class="brand" href="/" aria-label="Project Archive หน้าหลัก">
+      <span class="brand-mark" aria-hidden="true">P</span>
+      <span>Project Archive</span>
+    </a>
+    <a class="nav-link" href="/">← กลับหน้าค้นหา</a>
+  </header>
+
+  <main class="auth-container">
+    <section class="auth-card" aria-labelledby="auth-title">
+      <div class="auth-mark" aria-hidden="true">P</div>
+      <p class="eyebrow">MEMBER ACCESS</p>
+      <h1 id="auth-title">ยินดีต้อนรับ</h1>
+      <p class="auth-intro">เข้าสู่ระบบเพื่อใช้งานคลังโครงงาน</p>
+
+      {% if error is defined and error %}
+        <p class="alert alert-error" role="alert">{{ error }}</p>
+      {% endif %}
+      {% if message is defined and message %}
+        <p class="alert alert-success" role="status">{{ message }}</p>
+      {% endif %}
+
+      <form class="stack-form" action="/login" method="post">
+        <div class="form-field">
+          <label for="username">รหัสนักศึกษา</label>
+          <input id="username" name="username" type="text" autocomplete="username" required>
+        </div>
+        <div class="form-field">
+          <label for="password">รหัสผ่าน</label>
+          <input id="password" name="password" type="password" autocomplete="current-password" required>
+        </div>
+        <button class="button button-primary button-wide" type="submit">เข้าสู่ระบบ</button>
+      </form>
+
+      <div class="auth-divider"><span>หรือ</span></div>
+      <button class="text-button" type="button" id="show-password-change" aria-expanded="false" aria-controls="password-change">
+        เปลี่ยนรหัสผ่าน
+      </button>
+
+      <form class="stack-form password-change-form" id="password-change" action="/login" method="post" hidden>
+        <input type="hidden" name="form_type" value="change_password">
+        <h2>เปลี่ยนรหัสผ่าน</h2>
+        <div class="form-field">
+          <label for="change-username">รหัสนักศึกษา</label>
+          <input id="change-username" name="username" type="text" autocomplete="username" required>
+        </div>
+        <div class="form-field">
+          <label for="current-password">รหัสผ่านปัจจุบัน</label>
+          <input id="current-password" name="current_password" type="password" autocomplete="current-password" required>
+        </div>
+        <div class="form-field">
+          <label for="new-password">รหัสผ่านใหม่</label>
+          <input id="new-password" name="new_password" type="password" autocomplete="new-password" minlength="8" required>
+          <p class="field-note">ควรมีอย่างน้อย 8 ตัวอักษร</p>
+        </div>
+        <div class="form-field">
+          <label for="confirm-password">ยืนยันรหัสผ่านใหม่</label>
+          <input id="confirm-password" name="confirm_password" type="password" autocomplete="new-password" minlength="8" required>
+        </div>
+        <button class="button button-primary button-wide" type="submit">บันทึกรหัสผ่านใหม่</button>
+      </form>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <span>Project Archive</span>
+    <span>คลังข้อมูลโครงงาน</span>
+  </footer>
+
+  <script>
+    const changePasswordButton = document.getElementById('show-password-change');
+    const changePasswordForm = document.getElementById('password-change');
+
+    changePasswordButton.addEventListener('click', () => {
+      const isOpening = changePasswordForm.hidden;
+      changePasswordForm.hidden = !isOpening;
+      changePasswordButton.setAttribute('aria-expanded', String(isOpening));
+      if (isOpening) {
+        changePasswordForm.querySelector('input').focus();
+      }
+    });
+  </script>
+</body>
+</html>

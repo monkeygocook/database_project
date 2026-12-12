@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f3f7f5">
+  <title>จัดการระบบ | Project Archive</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/html_a.css') }}">
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="/" aria-label="Project Archive หน้าหลัก">
+      <span class="brand-mark" aria-hidden="true">P</span>
+      <span>Project Archive</span>
+    </a>
+    <nav class="site-nav" aria-label="เมนูหลัก">
+      <a class="nav-link" href="/">กลับหน้าค้นหา</a>
+    </nav>
+  </header>
+
+  <main class="page-container staff-container">
+    <section class="page-heading">
+      <div>
+        <p class="eyebrow">STAFF WORKSPACE</p>
+        <h1>จัดการระบบ</h1>
+        <p class="hero-copy">สร้างบัญชีนักศึกษาและจัดการ tag ประเภทโครงงาน</p>
+      </div>
+      {% if staff_name is defined and staff_name %}
+        <span class="staff-badge">เจ้าหน้าที่ {{ staff_name }}</span>
+      {% endif %}
+    </section>
+
+    {% if error is defined and error %}
+      <p class="alert alert-error" role="alert">{{ error }}</p>
+    {% endif %}
+    {% if message is defined and message %}
+      <p class="alert alert-success" role="status">{{ message }}</p>
+    {% endif %}
+
+    <div class="staff-grid">
+      <section class="staff-card" aria-labelledby="account-title">
+        <div class="card-heading">
+          <span class="card-icon" aria-hidden="true">＋</span>
+          <div>
+            <p class="eyebrow">STUDENT ACCOUNT</p>
+            <h2 id="account-title">สร้างบัญชีนักศึกษา</h2>
+          </div>
+        </div>
+        <p class="card-description">กำหนดรหัสนักศึกษาและรหัสผ่านเริ่มต้นสำหรับเข้าใช้งาน</p>
+        <form class="stack-form" action="/staff" method="post">
+          <input type="hidden" name="form_type" value="create_student">
+          <div class="form-field">
+            <label for="student-username">รหัสนักศึกษา</label>
+            <input id="student-username" name="username" type="text" autocomplete="off" required>
+          </div>
+          <div class="form-field">
+            <label for="student-password">รหัสผ่านเริ่มต้น</label>
+            <input id="student-password" name="password" type="password" autocomplete="new-password" minlength="8" required>
+            <p class="field-note">อย่างน้อย 8 ตัวอักษร</p>
+          </div>
+          <button class="button button-primary" type="submit">สร้างบัญชี</button>
+        </form>
+      </section>
+
+      <section class="staff-card" aria-labelledby="category-title">
+        <div class="card-heading">
+          <span class="card-icon" aria-hidden="true">◇</span>
+          <div>
+            <p class="eyebrow">PROJECT CATEGORIES</p>
+            <h2 id="category-title">จัดการ tag ประเภท</h2>
+          </div>
+        </div>
+        <p class="card-description">เพิ่มประเภทโครงงานเพื่อใช้เป็น tag สำหรับค้นหาและกรอง</p>
+        <form class="inline-form" action="/staff" method="post">
+          <input type="hidden" name="form_type" value="create_category">
+          <div class="form-field">
+            <label for="category-name">ชื่อประเภท</label>
+            <input id="category-name" name="category_name" type="text" placeholder="เช่น ระบบสารสนเทศ" required>
+          </div>
+          <button class="button button-primary" type="submit">เพิ่ม tag</button>
+        </form>
+
+        <div class="category-list-section">
+          <h3>ประเภทที่มีอยู่</h3>
+          {% set current_categories = categories|default([], true) %}
+          {% if current_categories %}
+            <ul class="category-list">
+              {% for category in current_categories %}
+                {% if category is string %}
+                  {% set category_label = category %}
+                {% elif category.category_name is defined %}
+                  {% set category_label = category.category_name %}
+                {% else %}
+                  {% set category_label = category.name|default('ประเภทโครงงาน') %}
+                {% endif %}
+                <li>
+                  <span class="tag">{{ category_label }}</span>
+                  <form action="/staff" method="post">
+                    <input type="hidden" name="form_type" value="delete_category">
+                    <input type="hidden" name="category_name" value="{{ category_label }}">
+                    <button class="icon-button" type="submit" aria-label="ลบประเภท {{ category_label }}">×</button>
+                  </form>
+                </li>
+              {% endfor %}
+            </ul>
+          {% else %}
+            <p class="list-empty">รายการประเภทจะแสดงที่นี่เมื่อเชื่อมต่อข้อมูล</p>
+          {% endif %}
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <span>Project Archive</span>
+    <span>พื้นที่สำหรับเจ้าหน้าที่</span>
+  </footer>
+</body>
+</html>

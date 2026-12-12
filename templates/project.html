@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f3f7f5">
+  <title>{% if project is defined and project %}{{ project.project_name|default('รายละเอียดโครงงาน') }}{% else %}รายละเอียดโครงงาน{% endif %} | Project Archive</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/html_a.css') }}">
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="/" aria-label="Project Archive หน้าหลัก">
+      <span class="brand-mark" aria-hidden="true">P</span>
+      <span>Project Archive</span>
+    </a>
+    <nav class="site-nav" aria-label="เมนูหลัก">
+      <a class="nav-link" href="/">ค้นหาโครงงาน</a>
+      <a class="button button-outline button-small" href="/login">เข้าสู่ระบบ</a>
+    </nav>
+  </header>
+
+  <main class="page-container detail-container">
+    <a class="back-link" href="/">← กลับไปหน้าค้นหา</a>
+    {% if project is defined and project %}
+      <article class="detail-card">
+        <header class="detail-header">
+          <p class="eyebrow">PROJECT DETAILS</p>
+          <h1>{{ project.project_name|default('ไม่ระบุชื่อโครงงาน') }}</h1>
+          <div class="detail-tags">
+            {% if project.category_name is defined and project.category_name %}
+              <a class="tag" href="/?category={{ project.category_name|urlencode }}">{{ project.category_name }}</a>
+            {% endif %}
+            {% if project.grad_year is defined and project.grad_year %}
+              <a class="tag tag-neutral" href="/?batch={{ project.grad_year|urlencode }}">รุ่นปี {{ project.grad_year }}</a>
+            {% endif %}
+            {% if project.advisor_name is defined and project.advisor_name %}
+              <a class="tag tag-neutral" href="/?advisor={{ project.advisor_name|urlencode }}">{{ project.advisor_name }}</a>
+            {% endif %}
+          </div>
+        </header>
+
+        <dl class="detail-meta">
+          {% if project.advisor_name is defined and project.advisor_name %}
+            <div>
+              <dt>อาจารย์ที่ปรึกษา</dt>
+              <dd>{{ project.advisor_name }}</dd>
+            </div>
+          {% endif %}
+          {% if project.batch_name is defined and project.batch_name %}
+            <div>
+              <dt>รุ่น</dt>
+              <dd>{{ project.batch_name }}</dd>
+            </div>
+          {% endif %}
+        </dl>
+
+        {% if project.abstract is defined and project.abstract %}
+          <section class="detail-section">
+            <h2>บทคัดย่อ</h2>
+            <p class="detail-copy">{{ project.abstract }}</p>
+          </section>
+        {% endif %}
+
+        {% if project.objectives is defined and project.objectives %}
+          <section class="detail-section">
+            <h2>วัตถุประสงค์</h2>
+            <p class="detail-copy">{{ project.objectives }}</p>
+          </section>
+        {% endif %}
+
+        {% if project.report_file is defined and project.report_file %}
+          <section class="report-panel">
+            <div>
+              <span class="report-icon" aria-hidden="true">PDF</span>
+              <div>
+                <h2>รายงานฉบับเต็ม</h2>
+                <p>เปิดหรือดาวน์โหลดไฟล์รายงานโครงงาน</p>
+              </div>
+            </div>
+            <a class="button button-primary" href="{{ project.report_file }}" target="_blank" rel="noopener noreferrer">เปิดไฟล์ PDF <span aria-hidden="true">↗</span></a>
+          </section>
+        {% endif %}
+      </article>
+    {% else %}
+      <section class="empty-state">
+        <span class="empty-icon" aria-hidden="true">!</span>
+        <h1>ไม่พบข้อมูลโครงงาน</h1>
+        <p>โครงงานนี้อาจถูกลบหรือไม่มีอยู่ในคลังข้อมูล</p>
+        <a class="button button-primary" href="/">กลับไปหน้าค้นหา</a>
+      </section>
+    {% endif %}
+  </main>
+
+  <footer class="site-footer">
+    <span>Project Archive</span>
+    <span>คลังข้อมูลโครงงาน</span>
+  </footer>
+</body>
+</html>

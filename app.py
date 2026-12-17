@@ -3,7 +3,7 @@ app.py : ตัวเชื่อม htmlA (templates) <-> MySQL project_archive
 
 โครงสร้างโฟลเดอร์ที่ต้องมี:
     app.py
-    templates/  index.html project.html login.html staff.html
+    templates/  index.html project.html login.html staff.html add_project.html
     static/css/ html_a.css
     reports/    ไฟล์ PDF (path ตรงกับคอลัมน์ projects.report_file เช่น reports/2565_room_booking.pdf
                  -> วางเป็น reports/reports/2565_room_booking.pdf หรือเก็บแค่ชื่อไฟล์ในคอลัมน์ก็ได้)
@@ -16,22 +16,24 @@ app.py : ตัวเชื่อม htmlA (templates) <-> MySQL project_archive
 
 รัน:
     flask --app app run --debug
-สร้างบัญชี staff คนแรก (seed ใช้ hash ปลอม ล็อกอินไม่ได้):
+สร้างบัญชี staff คนแรก:
     flask --app app create-staff staff01
 
 pip install flask mysql-connector-python
 """
+import json
 import os
 import re
 import secrets
 import time
+import uuid
 from contextlib import contextmanager
 from functools import wraps
 
 import click
 import mysql.connector
 from mysql.connector import errorcode, pooling
-from flask import (Flask, abort, redirect, render_template, request,
+from flask import (Flask, redirect, render_template, request,
                    send_from_directory, session, url_for)
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -44,6 +46,8 @@ app.config.update(
 
 REPORT_DIR = os.path.abspath(os.environ.get("REPORT_DIR", os.path.join(app.root_path, "reports")))
 MIN_PASSWORD_LEN = 8
+MAX_UPLOAD_MB = 50
+app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_MB * 1024 * 1024
 
 # ---------------------------------------------------------------------
 # ฐานข้อมูล (connection pool รองรับหลายผู้ใช้พร้อมกัน)
@@ -389,6 +393,117 @@ def _delete_category():
 
 
 # ---------------------------------------------------------------------
+# เพิ่มโครงงาน   /staff/add-project  (เฉพาะ staff)
+#   GET = แสดงฟอร์ม, POST = บันทึกแล้วตอบกลับเป็น JSON
+# ---------------------------------------------------------------------
+def _split(text):
+    """แยกข้อความคั่นด้วย , และตัดค่าว่าง/ค่าซ้ำ"""
+    return list(dict.fromkeys(x.strip() for x in text.split(",") if x.strip()))
+
+
+def _get_or_create(cur, table, id_col, name_col, name):
+    """ชื่อคอลัมน์มาจากโค้ดเท่านั้น ห้ามส่งค่าจากผู้ใช้ (name ใช้ %s)"""
+    cur.execute(f"INSERT INTO {table} ({name_col}) VALUES (%s) "
+                f"ON DUPLICATE KEY UPDATE {id_col} = LAST_INSERT_ID({id_col})", (name,))
+    return cur.lastrowid
+
+
+@app.route("/staff/add-project", methods=["GET", "POST"])
+@staff_required
+def add_project():
+    if request.method == "GET":
+        return render_template("add_project.html")
+
+    def fail(msg):
+        return {"ok": False, "message": msg}, 400
+
+    f = request.form
+    title = f.get("project_name", "").strip()
+    abstract = f.get("abstract", "").strip()
+    year = f.get("grad_year", "").strip()
+    ids = [x.strip() for x in f.get("student_ids", "").split(",") if x.strip()]
+    names = [x.strip() for x in f.get("senior_name", "").split(",") if x.strip()]
+    advisors = _split(f.get("advisor_name", ""))
+    try:
+        tags = json.loads(f.get("tags", "[]"))
+        tags = [str(t).strip() for t in tags if str(t).strip()]
+    except (ValueError, TypeError):
+        return fail("ข้อมูลประเภทไม่ถูกต้อง")
+
+    if not title or len(title) > 255:
+        return fail("กรุณากรอกชื่อโครงงาน (ไม่เกิน 255 ตัวอักษร)")
+    if not abstract or len(abstract.encode("utf-8")) > 65535:
+        return fail("บทคัดย่อว่างหรือยาวเกินไป")
+    if not re.fullmatch(r"2[5-6][0-9]{2}", year):
+        return fail("รุ่นปีต้องเป็นปี พ.ศ. 4 หลัก")
+    if not ids or len(ids) != len(names) or len(set(ids)) != len(ids):
+        return fail("รหัสนักศึกษาต้องไม่ซ้ำ และมีจำนวนเท่ากับชื่อ (คั่นด้วย , ตามลำดับเดียวกัน)")
+    if not all(re.fullmatch(r"[0-9]{10}", i) for i in ids):
+        return fail("รหัสนักศึกษาต้องเป็นตัวเลข 10 หลัก")
+    if not advisors or any(len(x) > 150 for x in names + advisors):
+        return fail("กรุณาตรวจชื่อนักศึกษาและชื่ออาจารย์")
+    if len(tags) != 1 or len(tags[0]) > 100:
+        return fail("กรุณาใส่ประเภทโครงงาน 1 ประเภท (ไม่เกิน 100 ตัวอักษร)")
+
+    pdf = request.files.get("report_file")
+    if pdf is None or not pdf.filename.lower().endswith(".pdf") or pdf.stream.read(5) != b"%PDF-":
+        return fail("กรุณาเลือกไฟล์ PDF ที่ถูกต้อง")
+    pdf.stream.seek(0)
+
+    # ตั้งชื่อไฟล์เอง: กันชื่อซ้ำ ชื่อภาษาไทยหาย และ path แปลกปลอม
+    filename = f"{year}_{uuid.uuid4().hex}.pdf"
+    path = os.path.join(REPORT_DIR, filename)
+    saved = False
+    try:
+        os.makedirs(REPORT_DIR, exist_ok=True)
+        pdf.save(path)
+        with db() as cur:   # ทุกคำสั่งอยู่ใน transaction เดียว
+            category_id = _get_or_create(cur, "categories", "category_id", "category_name", tags[0])
+            cur.execute("INSERT INTO projects (project_name, abstract, report_file, category_id) "
+                        "VALUES (%s, %s, %s, %s)", (title, abstract, filename, category_id))
+            project_id = cur.lastrowid
+
+            for advisor in advisors:
+                advisor_id = _get_or_create(cur, "advisors", "advisor_id", "advisor_name", advisor)
+                # IGNORE: ชื่อที่ฐานข้อมูลถือว่าเหมือนกัน จะได้ id เดียวกัน
+                cur.execute("INSERT IGNORE INTO project_advisors (project_id, advisor_id) VALUES (%s, %s)",
+                            (project_id, advisor_id))
+
+            cur.execute("SELECT batch_id FROM batches WHERE grad_year = %s ORDER BY batch_id LIMIT 1", (year,))
+            row = cur.fetchone()
+            if row:
+                batch_id = row["batch_id"]
+            else:
+                batch_id = _get_or_create(cur, "batches", "batch_id", "batch_name", f"รุ่นปี {year}")
+                cur.execute("UPDATE batches SET grad_year = %s WHERE batch_id = %s", (year, batch_id))
+
+            for student_id, name in zip(ids, names):
+                cur.execute("SELECT project_id FROM students WHERE student_id = %s FOR UPDATE", (student_id,))
+                student = cur.fetchone()
+                if student is None:
+                    cur.execute("INSERT INTO students (student_id, student_name, batch_id, project_id) "
+                                "VALUES (%s, %s, %s, %s)", (student_id, name, batch_id, project_id))
+                elif student["project_id"] is None:
+                    cur.execute("UPDATE students SET project_id = %s WHERE student_id = %s",
+                                (project_id, student_id))
+                else:
+                    raise ValueError(f"รหัส {student_id} มีโครงงานอยู่แล้ว")
+        saved = True
+    except ValueError as e:
+        return fail(str(e))
+    finally:
+        if not saved and os.path.exists(path):
+            os.remove(path)   # บันทึกไม่สำเร็จ ไม่ทิ้งไฟล์ค้าง
+
+    return {"ok": True, "url": url_for("project_detail", project_id=project_id)}
+
+
+@app.errorhandler(413)
+def too_large(e):
+    return {"ok": False, "message": f"ไฟล์ใหญ่เกิน {MAX_UPLOAD_MB} MB"}, 413
+
+
+# ---------------------------------------------------------------------
 # error handler
 # ---------------------------------------------------------------------
 @app.errorhandler(mysql.connector.Error)
@@ -422,4 +537,4 @@ def create_staff(username, password):
 
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    app.run()

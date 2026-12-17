@@ -470,6 +470,19 @@
     <section class="form-card" aria-label="แบบฟอร์มเพิ่มโครงงาน">
       <form id="project-form" enctype="multipart/form-data" novalidate>
         <div class="form-content">
+          <div class="metadata-grid" style="margin-bottom: 18px">
+            <div class="field" style="grid-column: 1 / -1">
+              <label class="field-label" for="project-name">ชื่อโครงงาน <span class="required" aria-hidden="true">*</span></label>
+              <input class="text-control" id="project-name" name="project_name" type="text" placeholder="ชื่อโครงงาน" required>
+            </div>
+
+            <div class="field" style="grid-column: 1 / -1">
+              <label class="field-label" for="student-ids">รหัสนักศึกษา <span class="required" aria-hidden="true">*</span></label>
+              <input class="text-control" id="student-ids" name="student_ids" type="text" placeholder="10 หลัก หลายคนคั่นด้วย , เรียงตามลำดับชื่อ" required>
+            </div>
+
+          </div>
+
           <div class="metadata-grid">
             <div class="field field-senior">
               <label class="field-label" for="senior-name">ชื่อรุ่นพี่ <span class="required" aria-hidden="true">*</span></label>
@@ -487,13 +500,13 @@
             </div>
 
             <div class="field field-tags">
-              <label class="field-label" for="tag-input">Tag</label>
+              <label class="field-label" for="tag-input">ประเภทโครงงาน <span class="required" aria-hidden="true">*</span></label>
               <div class="tag-control" id="tag-control">
                 <div class="tag-list" id="tag-list" aria-live="polite"></div>
                 <input class="tag-input" id="tag-input" type="text" placeholder="พิมพ์แล้วกด Enter">
               </div>
               <input id="tags-value" name="tags" type="hidden" value="[]">
-              <p class="field-hint">เพิ่มได้หลาย tag เช่น ระบบเว็บ, AI, ฐานข้อมูล</p>
+              <p class="field-hint">ใส่ 1 ประเภท เช่น ระบบเว็บ แล้วกด Enter</p>
             </div>
 
             <div class="field field-abstract">
@@ -1594,13 +1607,31 @@
         if (file) showFile(file);
       });
 
-      form.addEventListener('submit', (event) => {
+      form.addEventListener('submit', async (event) => {
         event.preventDefault();
         if (!form.reportValidity()) {
           setStatus('กรุณากรอกข้อมูลที่มีเครื่องหมาย * และเลือกไฟล์ PDF ให้ครบ');
           return;
         }
-        setStatus('ข้อมูลครบแล้ว แต่ยังบันทึกลงฐานข้อมูลไม่ได้ เนื่องจากโปรเจกต์นี้ยังไม่มี Flask upload endpoint');
+        const submit = form.querySelector('[type="submit"]');
+        submit.disabled = true;
+        setStatus('กำลังอัปโหลด...', true);
+        try {
+          const response = await fetch('/staff/add-project', { method: 'POST', body: new FormData(form) });
+          if (response.redirected) {
+            setStatus('หมดเวลาเข้าสู่ระบบ กรุณาเข้าสู่ระบบใหม่ในแท็บอื่นแล้วกดส่งอีกครั้ง');
+            return;
+          }
+          const result = await response.json();
+          if (result.ok) {
+            window.location.assign(result.url);
+            return;
+          }
+          setStatus(result.message);
+        } catch (_) {
+          setStatus('บันทึกไม่สำเร็จ กรุณาตรวจสอบเซิร์ฟเวอร์แล้วลองใหม่');
+        }
+        submit.disabled = false;
       });
 
       window.addEventListener('beforeunload', () => {

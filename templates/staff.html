@@ -24,7 +24,7 @@
       <div>
         <p class="eyebrow">STAFF WORKSPACE</p>
         <h1>จัดการระบบ</h1>
-        <p class="hero-copy">สร้างบัญชีนักศึกษาและจัดการ tag ประเภทโครงงาน</p>
+        <p class="hero-copy">นำเข้ารายชื่อนักศึกษา สร้างบัญชี และจัดการ tag ประเภทโครงงาน</p>
       </div>
       {% if staff_name is defined and staff_name %}
         <span class="staff-badge">เจ้าหน้าที่ {{ staff_name }}</span>
@@ -39,6 +39,46 @@
     {% endif %}
 
     <div class="staff-grid">
+
+      <!-- Excel Import -->
+      <section class="staff-card" aria-labelledby="import-title">
+        <div class="card-heading">
+          <span class="card-icon" aria-hidden="true">⇧</span>
+          <div>
+            <p class="eyebrow">STUDENT IMPORT</p>
+            <h2 id="import-title">นำเข้ารายชื่อนักศึกษา</h2>
+          </div>
+        </div>
+
+        <p class="card-description">
+          นำเข้ารายชื่อนักศึกษาหลายคนพร้อมกันผ่านไฟล์ Excel
+        </p>
+
+        <form class="stack-form" action="/staff" method="post" enctype="multipart/form-data">
+          <input type="hidden" name="form_type" value="import_students">
+
+          <div class="form-field">
+            <label for="excel-file">เลือกไฟล์ Excel (.xlsx)</label>
+            <input
+              id="excel-file"
+              name="excel_file"
+              type="file"
+              accept=".xlsx"
+              required
+            >
+          </div>
+
+          <p class="field-note">
+            ไฟล์ต้องมีคอลัมน์ student_id, student_name และ grad_year
+          </p>
+
+          <button class="button button-primary" type="submit">
+            นำเข้ารายชื่อ
+          </button>
+        </form>
+      </section>
+
+      <!-- Create Student Account -->
       <section class="staff-card" aria-labelledby="account-title">
         <div class="card-heading">
           <span class="card-icon" aria-hidden="true">＋</span>
@@ -63,6 +103,7 @@
         </form>
       </section>
 
+      <!-- Category Management -->
       <section class="staff-card" aria-labelledby="category-title">
         <div class="card-heading">
           <span class="card-icon" aria-hidden="true">◇</span>
@@ -109,6 +150,7 @@
           {% endif %}
         </div>
       </section>
+
     </div>
   </main>
 

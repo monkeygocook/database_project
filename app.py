@@ -193,12 +193,48 @@ def index():
 # ---------------------------------------------------------------------
 @app.route("/project/<int:project_id>")
 def project_detail(project_id):
-    project = query_one(f"SELECT t.* FROM ({PROJECT_BASE_SQL}) t WHERE t.project_id = %s", (project_id,))
+    project = query_one(
+        f"SELECT t.* FROM ({PROJECT_BASE_SQL}) t WHERE t.project_id = %s",
+        (project_id,)
+    )
+
     if project is None:
         return render_template("project.html", project=None), 404
-    project["report_file"] = report_url(project["report_file"])
-    return render_template("project.html", project=project)
 
+    # โครงงานที่โครงงานปัจจุบันอ้างอิงถึง
+    referenced_projects = query_all(
+        f"""
+        SELECT t.*
+        FROM ({PROJECT_BASE_SQL}) t
+        JOIN project_references pr
+            ON pr.referenced_project_id = t.project_id
+        WHERE pr.project_id = %s
+        ORDER BY t.grad_year DESC, t.project_id DESC
+        """,
+        (project_id,)
+    )
+
+    # โครงงานอื่นที่อ้างอิงถึงโครงงานปัจจุบัน
+    projects_referencing = query_all(
+        f"""
+        SELECT t.*
+        FROM ({PROJECT_BASE_SQL}) t
+        JOIN project_references pr
+            ON pr.project_id = t.project_id
+        WHERE pr.referenced_project_id = %s
+        ORDER BY t.grad_year DESC, t.project_id DESC
+        """,
+        (project_id,)
+    )
+
+    project["report_file"] = report_url(project["report_file"])
+
+    return render_template(
+        "project.html",
+        project=project,
+        referenced_projects=referenced_projects,
+        projects_referencing=projects_referencing
+    )
 
 @app.route("/reports/<path:filename>")
 def report_file(filename):
@@ -342,7 +378,6 @@ def staff():
         error=flash[1] if flash and flash[0] == "error" else None,
         message=flash[1] if flash and flash[0] == "message" else None,
     )
-
 
 def _create_student():
     username = request.form.get("username", "").strip()

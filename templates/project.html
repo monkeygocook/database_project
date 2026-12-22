@@ -67,7 +67,61 @@
             <p class="detail-copy">{{ project.objectives }}</p>
           </section>
         {% endif %}
+       
+        <!-- โครงงานที่โครงงานปัจจุบันอ้างอิงถึง -->
+        <section class="detail-section">
+          <h2>โครงงานที่อ้างอิงถึง</h2>
 
+          {% if referenced_projects %}
+            <ul>
+              {% for ref in referenced_projects %}
+                <li>
+                  <a href="{{ url_for('project_detail', project_id=ref.project_id) }}">
+                    {{ ref.project_name }}
+                  </a>
+
+                  {% if ref.category_name %}
+                    <span> — {{ ref.category_name }}</span>
+                  {% endif %}
+
+                  {% if ref.grad_year %}
+                    <span> ({{ ref.grad_year }})</span>
+                  {% endif %}
+                </li>
+              {% endfor %}
+            </ul>
+          {% else %}
+            <p class="detail-copy">ไม่มีข้อมูลโครงงานที่อ้างอิงถึง</p>
+          {% endif %}
+        </section>
+
+        <!-- โครงงานอื่นที่อ้างอิงถึงโครงงานปัจจุบัน -->
+        <section class="detail-section">
+          <h2>โครงงานที่อ้างอิงโครงงานนี้</h2>
+
+          {% if projects_referencing %}
+            <ul>
+              {% for ref in projects_referencing %}
+                <li>
+                  <a href="{{ url_for('project_detail', project_id=ref.project_id) }}">
+                    {{ ref.project_name }}
+                  </a>
+
+                  {% if ref.category_name %}
+                    <span> — {{ ref.category_name }}</span>
+                  {% endif %}
+
+                  {% if ref.grad_year %}
+                    <span> ({{ ref.grad_year }})</span>
+                  {% endif %}
+                </li>
+              {% endfor %}
+            </ul>
+          {% else %}
+            <p class="detail-copy">ยังไม่มีโครงงานอื่นอ้างอิงโครงงานนี้</p>
+          {% endif %}
+        </section>
+        
         {% if project.report_file is defined and project.report_file %}
           <section class="report-panel">
             <div>

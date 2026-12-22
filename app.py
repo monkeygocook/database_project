@@ -36,6 +36,7 @@ from mysql.connector import errorcode, pooling
 from flask import (Flask, redirect, render_template, request,
                    send_from_directory, session, url_for)
 from werkzeug.security import check_password_hash, generate_password_hash
+from openpyxl import load_workbook
 
 app = Flask(__name__)
 app.config.update(
@@ -192,12 +193,48 @@ def index():
 # ---------------------------------------------------------------------
 @app.route("/project/<int:project_id>")
 def project_detail(project_id):
-    project = query_one(f"SELECT t.* FROM ({PROJECT_BASE_SQL}) t WHERE t.project_id = %s", (project_id,))
+    project = query_one(
+        f"SELECT t.* FROM ({PROJECT_BASE_SQL}) t WHERE t.project_id = %s",
+        (project_id,)
+    )
+
     if project is None:
         return render_template("project.html", project=None), 404
-    project["report_file"] = report_url(project["report_file"])
-    return render_template("project.html", project=project)
 
+    # โครงงานที่โครงงานปัจจุบันอ้างอิงถึง
+    referenced_projects = query_all(
+        f"""
+        SELECT t.*
+        FROM ({PROJECT_BASE_SQL}) t
+        JOIN project_references pr
+            ON pr.referenced_project_id = t.project_id
+        WHERE pr.project_id = %s
+        ORDER BY t.grad_year DESC, t.project_id DESC
+        """,
+        (project_id,)
+    )
+
+    # โครงงานอื่นที่อ้างอิงถึงโครงงานปัจจุบัน
+    projects_referencing = query_all(
+        f"""
+        SELECT t.*
+        FROM ({PROJECT_BASE_SQL}) t
+        JOIN project_references pr
+            ON pr.project_id = t.project_id
+        WHERE pr.referenced_project_id = %s
+        ORDER BY t.grad_year DESC, t.project_id DESC
+        """,
+        (project_id,)
+    )
+
+    project["report_file"] = report_url(project["report_file"])
+
+    return render_template(
+        "project.html",
+        project=project,
+        referenced_projects=referenced_projects,
+        projects_referencing=projects_referencing
+    )
 
 @app.route("/reports/<path:filename>")
 def report_file(filename):
@@ -324,6 +361,7 @@ def staff():
         action = request.form.get("form_type", "")
         handler = {
             "create_student": _create_student,
+            "import_students": _import_students,
             "create_category": _create_category,
             "delete_category": _delete_category,
         }.get(action)
@@ -340,7 +378,6 @@ def staff():
         error=flash[1] if flash and flash[0] == "error" else None,
         message=flash[1] if flash and flash[0] == "message" else None,
     )
-
 
 def _create_student():
     username = request.form.get("username", "").strip()
@@ -362,6 +399,192 @@ def _create_student():
             return _staff_redirect("error", f"รหัส {username} มีบัญชีอยู่แล้ว")
         raise
     return _staff_redirect("message", f"สร้างบัญชี {username} สำเร็จ (ต้องเปลี่ยนรหัสผ่านเมื่อเข้าครั้งแรก)")
+
+
+def _import_students():
+    excel_file = request.files.get("excel_file")
+
+    if excel_file is None or not excel_file.filename:
+        return _staff_redirect("error", "กรุณาเลือกไฟล์ Excel")
+
+    if not excel_file.filename.lower().endswith(".xlsx"):
+        return _staff_redirect("error", "รองรับเฉพาะไฟล์ Excel นามสกุล .xlsx")
+
+    workbook = None
+
+    try:
+        workbook = load_workbook(
+            excel_file,
+            read_only=True,
+            data_only=True
+        )
+
+        sheet = workbook.active
+
+        header = next(
+            sheet.iter_rows(min_row=1, max_row=1, values_only=True),
+            None
+        )
+
+        if not header:
+            return _staff_redirect("error", "ไฟล์ Excel ไม่มีหัวตาราง")
+
+        headers = {
+            str(value).strip().lower(): index
+            for index, value in enumerate(header)
+            if value is not None
+        }
+
+        required = ["student_id", "student_name", "grad_year"]
+
+        if not all(column in headers for column in required):
+            return _staff_redirect(
+                "error",
+                "หัวตารางต้องประกอบด้วย student_id, student_name และ grad_year"
+            )
+
+        records = []
+        invalid_rows = []
+        seen_ids = set()
+
+        for row_number, row in enumerate(
+            sheet.iter_rows(min_row=2, values_only=True),
+            start=2
+        ):
+            raw_id = row[headers["student_id"]] if headers["student_id"] < len(row) else None
+            raw_name = row[headers["student_name"]] if headers["student_name"] < len(row) else None
+            raw_year = row[headers["grad_year"]] if headers["grad_year"] < len(row) else None
+
+            if all(value is None for value in (raw_id, raw_name, raw_year)):
+                continue
+
+            # แปลงค่าตัวเลขจาก Excel ให้เป็นข้อความ
+            def cell_text(value):
+                if value is None:
+                    return ""
+                if isinstance(value, bool):
+                    return ""
+                if isinstance(value, float) and value.is_integer():
+                    return str(int(value))
+                return str(value).strip()
+
+            student_id = cell_text(raw_id)
+            student_name = cell_text(raw_name)
+            grad_year = cell_text(raw_year)
+
+            if not re.fullmatch(r"[0-9]{10}", student_id):
+                invalid_rows.append(f"แถว {row_number}: รหัสนักศึกษาไม่ถูกต้อง")
+                continue
+
+            if not student_name:
+                invalid_rows.append(f"แถว {row_number}: ไม่มีชื่อนักศึกษา")
+                continue
+
+            if not re.fullmatch(r"2[5-6][0-9]{2}", grad_year):
+                invalid_rows.append(f"แถว {row_number}: รุ่นปีไม่ถูกต้อง")
+                continue
+
+            if student_id in seen_ids:
+                invalid_rows.append(f"แถว {row_number}: รหัสนักศึกษาซ้ำในไฟล์")
+                continue
+
+            seen_ids.add(student_id)
+            records.append((student_id, student_name, grad_year))
+
+    except Exception:
+        app.logger.exception("Excel import: cannot read workbook")
+        return _staff_redirect(
+            "error",
+            "ไม่สามารถอ่านไฟล์ Excel ได้ กรุณาตรวจสอบไฟล์อีกครั้ง"
+        )
+
+    finally:
+        if workbook is not None:
+            workbook.close()
+
+    if not records and not invalid_rows:
+        return _staff_redirect("error", "ไม่พบข้อมูลนักศึกษาในไฟล์")
+
+    inserted = 0
+    skipped = 0
+
+    try:
+        with db() as cur:
+            batch_cache = {}
+
+            for student_id, student_name, grad_year in records:
+
+                # ข้ามรหัสนักศึกษาที่มีอยู่แล้ว
+                cur.execute(
+                    "SELECT student_id FROM students WHERE student_id = %s",
+                    (student_id,)
+                )
+
+                if cur.fetchone():
+                    skipped += 1
+                    continue
+
+                # ค้นหารุ่นปีเดิมก่อน ถ้าไม่มีจึงสร้างใหม่
+                if grad_year not in batch_cache:
+                    cur.execute(
+                        "SELECT batch_id FROM batches "
+                        "WHERE grad_year = %s ORDER BY batch_id LIMIT 1",
+                        (grad_year,)
+                    )
+
+                    batch = cur.fetchone()
+
+                    if batch:
+                        batch_id = batch["batch_id"]
+                    else:
+                        batch_id = _get_or_create(
+                            cur,
+                            "batches",
+                            "batch_id",
+                            "batch_name",
+                            f"รุ่นปี {grad_year}"
+                        )
+
+                        cur.execute(
+                            "UPDATE batches SET grad_year = %s "
+                            "WHERE batch_id = %s",
+                            (grad_year, batch_id)
+                        )
+
+                    batch_cache[grad_year] = batch_id
+
+                batch_id = batch_cache[grad_year]
+
+                cur.execute(
+                    "INSERT INTO students "
+                    "(student_id, student_name, batch_id, project_id) "
+                    "VALUES (%s, %s, %s, NULL)",
+                    (student_id, student_name, batch_id)
+                )
+
+                inserted += 1
+
+    except mysql.connector.Error:
+        app.logger.exception("Excel import: database error")
+        return _staff_redirect(
+            "error",
+            "นำเข้าข้อมูลไม่สำเร็จ ระบบได้ยกเลิกการบันทึกข้อมูลชุดนี้แล้ว"
+        )
+
+    skipped += len(invalid_rows)
+
+    result = (
+        f"นำเข้าสำเร็จ {inserted} รายการ "
+        f"ข้าม {skipped} รายการ"
+    )
+
+    if invalid_rows:
+        result += " | " + "; ".join(invalid_rows[:5])
+
+    if inserted == 0:
+        return _staff_redirect("error", result)
+
+    return _staff_redirect("message", result)
 
 
 def _create_category():
